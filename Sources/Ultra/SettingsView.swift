@@ -514,6 +514,19 @@ private struct TileSettings: View {
     var body: some View {
         Form {
             Section {
+                Toggle("Show a footer only while its pane is in use",
+                       isOn: prefs.flag({ Preferences.footersOnDemand },
+                                        { Preferences.footersOnDemand = $0 }))
+            } header: {
+                Text("Footer")
+            } footer: {
+                SettingNote("On, a pane's footer is there while the pane is focused or the "
+                            + "pointer is over it, and folded away otherwise — the pane's "
+                            + "content has the room. Every footer control is also in the "
+                            + "Pane menu. View ▸ Footers on Demand is the same switch.")
+            }
+
+            Section {
                 Toggle("Show dotfiles",
                        isOn: prefs.flag({ Preferences.showsHiddenFiles },
                                         { Preferences.showsHiddenFiles = $0 }))

@@ -21,7 +21,7 @@ enum PaneCommands {
                                  + [nextSession, previousSession] + prompt
                                  + [moveSessionToNewWindow, mergeWindows, toggleActiveSessions, markSessionInactive, markSessionActive]
                                  + [showAgents, openAgentProject, openWaiting, answerWindow, toggleAppearance]
-                                 + colourModes + gridModes + [toggleAurora]
+                                 + colourModes + gridModes + [toggleAurora, toggleFootersOnDemand]
                                  + [filterProjects, clearProjectFilter, copyCanvasDiagnostics]
                                  + (AgentsOverview.isDevBuild ? [agentsDemo, projectsDemo, answerDemo] : [])
 
@@ -134,6 +134,17 @@ enum PaneCommands {
         symbol: "sparkles", menuPath: ["View"],
         keywords: ["Aurora Mode", "Project Glow", "Window Glow", "Show Aurora", "Hide Aurora"]) { _ in
             Appearance.aurora.toggle()
+        }
+
+    /// Pane footers always there, or only on the pane in use — focused, or under the
+    /// pointer (`Preferences.footersOnDemand`, Settings ▸ Tiles). View ▸ Footers on
+    /// Demand, the window's `…` menu, and the palette.
+    static let toggleFootersOnDemand = AppCommand(
+        id: "view.toggleFootersOnDemand", title: "Toggle Footers on Demand",
+        symbol: "dock.rectangle", menuPath: ["View"],
+        keywords: ["Hide Footers", "Show Footers", "Auto-Hide Footer", "Pane Footer",
+                   "Footer on Hover", "Status Bar"]) { _ in
+            Preferences.footersOnDemand.toggle()
         }
 
     /// Narrow the sidebar to the projects whose name has what is typed in it: the field

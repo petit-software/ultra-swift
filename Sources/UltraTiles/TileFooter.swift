@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UltraDesign
 
@@ -220,11 +221,83 @@ public extension View {
     /// `safeAreaInset` looks like the fix and is not: it shrinks the safe AREA, while the
     /// scroll view keeps its frame and goes on drawing through the inset — which is exactly
     /// the see-through footer this is meant to end. Only a real frame stops a scroll view.
+    ///
+    /// Under `Preferences.footersOnDemand` the band is there only while the pane is in use
+    /// — see `TileFooterBand`.
     func tileFooter<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> some View {
+        modifier(TileFooterBand(footer: footer()))
+    }
+}
+
+/// The footer's band, and whether it is there.
+///
+/// Always, unless `Preferences.footersOnDemand` is on; then only while the pane is focused
+/// or under the pointer, and the content has the band the rest of the time. The band FOLDS
+/// — height to nothing — rather than leaving the tree: a footer keeps its state, and a
+/// menu opened from it keeps its anchor. It is still a frame the content stops at, never
+/// an overlay, for the reasons on `tileFooter`.
+///
+/// Outside a pane — a preview, a test's hosting view — there is nobody to ask, and the
+/// footer shows.
+private struct TileFooterBand<Footer: View>: ViewModifier {
+    let footer: Footer
+    @State private var prefs = PreferencesModel.shared
+    @State private var link = PaneLink()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var isShown: Bool {
+        _ = prefs.revision
+        guard Preferences.footersOnDemand, let attention = link.attention else { return true }
+        return attention.isHeld
+    }
+
+    func body(content: Content) -> some View {
+        let isShown = isShown
         VStack(spacing: 0) {
-            frame(maxWidth: .infinity, maxHeight: .infinity)
-            footer()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            footer
+                .frame(height: isShown ? nil : 0, alignment: .top)
+                .clipped()
+                .opacity(isShown ? 1 : 0)
+                .allowsHitTesting(isShown)
+                .accessibilityHidden(!isShown)
         }
+        .background(PaneAttentionReader(link: link))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isShown)
+    }
+}
+
+/// The pane a tile is in, once the tile's view is in a window.
+///
+/// An object the probe writes to, not a binding it calls: the pane is found from inside a
+/// view-tree change, and an observed property set there is simply read on the next update.
+@MainActor
+@Observable
+private final class PaneLink {
+    var attention: PaneAttention?
+}
+
+private struct PaneAttentionReader: NSViewRepresentable {
+    let link: PaneLink
+
+    func makeNSView(context: Context) -> Probe {
+        let probe = Probe()
+        probe.link = link
+        return probe
+    }
+
+    func updateNSView(_ probe: Probe, context: Context) { probe.link = link }
+
+    final class Probe: NSView {
+        var link: PaneLink?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let found = window == nil ? nil : paneAttention
+            if link?.attention !== found { link?.attention = found }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

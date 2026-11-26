@@ -27,6 +27,7 @@ struct PreferencesTests {
             #expect(Preferences.terminalBackgroundOpacity == 0)
             #expect(Preferences.themeMode == .dark)
             #expect(Preferences.showsHiddenFiles)
+            #expect(!Preferences.footersOnDemand)
             #expect(Preferences.portsInterval == 2)
             #expect(Preferences.resourcesInterval == 2)
             #expect(Preferences.gitInterval == 3)

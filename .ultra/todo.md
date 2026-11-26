@@ -38,3 +38,7 @@
 
 - [x] The footer's button, ⌥⌘I and right-click ▸ Inspect Element open Web Inspector: the web view's configuration turns on `developerExtrasEnabled`, which `isInspectable` alone does not (`BrowserSession.webView`)
 
+
+## Pane footers on demand
+
+- [x] Settings ▸ Tiles: show a pane's footer only while the pointer is over the pane or the pane is focused (`Preferences.footersOnDemand`); View ▸ Footers on Demand, and the palette

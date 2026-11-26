@@ -285,6 +285,16 @@ public enum Preferences {
         set { setFlag("opensMarkdownReading", newValue, current: opensMarkdownReading) }
     }
 
+    /// Whether a pane's footer is shown only while the pane is in use — focused, or under
+    /// the pointer — and folded away otherwise, its band given to the pane's content. Off
+    /// by default: every footer is always there, as it always was. Nothing is out of reach
+    /// with it on: every footer control is also a menu item with a key, and focusing a
+    /// pane brings its footer back.
+    public static var footersOnDemand: Bool {
+        get { flag("footersOnDemand", default: false) }
+        set { setFlag("footersOnDemand", newValue, current: footersOnDemand) }
+    }
+
     /// Seconds between refreshes. Each tile shells out to a real command, so these are the
     /// difference between a live readout and a laptop that never idles.
     public static var portsInterval: CGFloat {

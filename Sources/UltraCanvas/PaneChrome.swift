@@ -412,7 +412,7 @@ struct PaneIdentityButton: View {
 /// The content view inside is created once and never replaced, so from M2 the SwiftTerm
 /// view and its PTY live here untouched through every split, resize, and close of a sibling.
 @MainActor
-public final class PaneContainerView: NSView {
+public final class PaneContainerView: NSView, PaneAttentionSource {
     public let content: NSView
     public let paneID: PaneID
     /// The pane's surface: real Liquid Glass, rounded, with the tile's content inside it.
@@ -467,7 +467,44 @@ public final class PaneContainerView: NSView {
     }
 
     public var isFocused: Bool = false {
-        didSet { guard isFocused != oldValue else { return }; applyBackdrop(); refresh() }
+        didSet {
+            guard isFocused != oldValue else { return }
+            attention.isFocused = isFocused
+            applyBackdrop()
+            refresh()
+        }
+    }
+
+    /// Whether the pane is focused or under the pointer, for what is inside it to read: a
+    /// tile's footer shows only then, under `Preferences.footersOnDemand`. The content
+    /// finds it by walking up to this view (`NSView.paneAttention`).
+    public let attention = PaneAttention()
+    private var hoverArea: NSTrackingArea?
+
+    /// The whole pane, header included, and whatever is drawn over it: a tracking area is
+    /// a rectangle, not a hit test, so a web view or a terminal on top does not hide the
+    /// pointer from it. Active in any app — a pane is pointed at before its window is
+    /// clicked.
+    public override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero,
+                                  options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                  owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+    }
+
+    // Only this view's own area: a subview's unhandled enter and exit climb the responder
+    // chain to here too.
+    public override func mouseEntered(with event: NSEvent) {
+        guard event.trackingArea === hoverArea else { return super.mouseEntered(with: event) }
+        attention.isHovered = true
+    }
+
+    public override func mouseExited(with event: NSEvent) {
+        guard event.trackingArea === hoverArea else { return super.mouseExited(with: event) }
+        attention.isHovered = false
     }
 
     /// The pane's surface colour, and the ONE place background opacity is painted.
@@ -569,6 +606,9 @@ public final class PaneContainerView: NSView {
 
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        // No exit is sent to a view taken out from under the pointer, and one put back
+        // under it is told by its new tracking area.
+        attention.isHovered = false
         // Built before it had a window, the backdrop was chosen against the app's look.
         applyBackdrop()
     }

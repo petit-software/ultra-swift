@@ -739,6 +739,7 @@ struct WorkspaceCommands: Commands {
             ColourModeMenu()
             GridModeMenu()
             AuroraToggle()
+            FootersOnDemandToggle()
 
             Divider()
 
@@ -1329,6 +1330,7 @@ struct RootView: View {
                 ColourModeMenu()
                 GridModeMenu()
                 AuroraToggle()
+                FootersOnDemandToggle()
             } label: {
                 WindowBarGlyph("More", symbol: "ellipsis")
             }
@@ -1396,6 +1398,23 @@ struct AuroraToggle: View {
     var body: some View {
         Toggle("Aurora", isOn: Binding(get: { _ = revision; return Appearance.aurora },
                                        set: { Appearance.aurora = $0 }))
+            .onReceive(NotificationCenter.default.publisher(for: Preferences.didChange)) { _ in
+                revision &+= 1
+            }
+    }
+}
+
+/// Footers on Demand, ticked while it is on: a pane's footer shown only while the pane is
+/// focused or under the pointer (`Preferences.footersOnDemand`). One definition for the
+/// View menu and the window's `…` menu; `PaneCommands.toggleFootersOnDemand` is the same
+/// switch in the palette, and Settings ▸ Tiles has it too.
+struct FootersOnDemandToggle: View {
+    @State private var revision = 0
+
+    var body: some View {
+        Toggle("Footers on Demand",
+               isOn: Binding(get: { _ = revision; return Preferences.footersOnDemand },
+                             set: { Preferences.footersOnDemand = $0 }))
             .onReceive(NotificationCenter.default.publisher(for: Preferences.didChange)) { _ in
                 revision &+= 1
             }
