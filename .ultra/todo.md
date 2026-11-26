@@ -42,3 +42,4 @@
 ## Pane footers on demand
 
 - [x] Settings ▸ Tiles: show a pane's footer only while the pointer is over the pane or the pane is focused (`Preferences.footersOnDemand`); View ▸ Footers on Demand, and the palette
+- [x] Under the setting every footer floats over the foot of its pane on glass, as the Todo progress bar does, as far in from the bottom as from the sides; scroll views gain the room at their end, a toast or composer stands above the bar, and the browser's page is covered rather than resized (`TileFooterBand`)

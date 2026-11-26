@@ -37,6 +37,10 @@ public struct BrowserTile: View {
             // selected tab's rather than the first one that was ever put there.
             BrowserPage(session: session)
                 .id(session.id)
+                // Under a floating footer (Footers on Demand) the page keeps the whole
+                // pane and the bar covers its foot: making room would re-lay the page
+                // out every time the pointer crossed the pane.
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .tileToast(session.error.map(TileNotice.unreachable), dismiss: { session.error = nil }) {
             Button("Retry") { session.reload() }

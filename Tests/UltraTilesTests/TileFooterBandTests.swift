@@ -5,9 +5,10 @@ import Foundation
 import UltraDesign
 @testable import UltraTiles
 
-/// `Preferences.footersOnDemand`: a tile's footer has its band only while the pane is
-/// focused or under the pointer. What is measured is the CONTENT's height — the footer is
-/// a frame the content stops at, so the content growing by the band is the footer going.
+/// `Preferences.footersOnDemand`: a tile's footer is there only while the pane is focused
+/// or under the pointer, floating over the foot of the content on glass. What is measured
+/// is the room the CONTENT is given: all of the pane with the bar away, and with it up
+/// the pane less the bar and its inset — as safe area, which content may ignore.
 @Suite("Footers on demand", .serialized)
 @MainActor
 struct TileFooterBandTests {
@@ -21,6 +22,8 @@ struct TileFooterBandTests {
 
     private let height: CGFloat = 200
     private var band: CGFloat { Token.Space.tileHeaderHeight }
+    /// The floating bar and its inset from the foot of the pane, the same as from the sides.
+    private var bar: CGFloat { Token.Space.tileHeaderHeight + 8 }
 
     private func withPreferences(_ body: () -> Void) {
         let name = "ultra.tests.footer-band.\(UUID().uuidString)"
@@ -30,10 +33,11 @@ struct TileFooterBandTests {
     }
 
     /// A tile with a footer, in a pane when `inPane`, in a window.
-    private func mount(inPane: Bool = true) -> (window: NSWindow, pane: Pane, measure: Measure) {
+    private func mount(inPane: Bool = true, ignoringSafeArea: Bool = false) -> (window: NSWindow, pane: Pane, measure: Measure) {
         let measure = Measure()
         let tile = Color.clear
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measure.contentHeight = $0 }
+            .ignoresSafeArea(.container, edges: ignoringSafeArea ? .bottom : [])
             .tileFooter { TileFooter(summary: "12 shown") { TileFooterButton(symbol: "trash", help: "Delete") {} } }
         let frame = CGRect(x: 0, y: 0, width: 300, height: height)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -67,7 +71,7 @@ struct TileFooterBandTests {
         }
     }
 
-    @Test("on, an idle pane's footer folds and its content takes the band")
+    @Test("on, an idle pane has no footer and its content has the whole pane")
     func foldsWhenIdle() {
         withPreferences {
             Preferences.footersOnDemand = true
@@ -85,7 +89,7 @@ struct TileFooterBandTests {
 
             pane.attention.isFocused = true
             settle(window)
-            #expect(measure.contentHeight == height - band)
+            #expect(measure.contentHeight == height - bar)
 
             pane.attention.isFocused = false
             settle(window)
@@ -93,7 +97,7 @@ struct TileFooterBandTests {
 
             pane.attention.isHovered = true
             settle(window)
-            #expect(measure.contentHeight == height - band)
+            #expect(measure.contentHeight == height - bar)
         }
     }
 
@@ -107,12 +111,23 @@ struct TileFooterBandTests {
         }
     }
 
+    @Test("content that ignores the bottom safe area keeps the whole pane under the bar")
+    func coveredRatherThanResized() {
+        withPreferences {
+            Preferences.footersOnDemand = true
+            let (window, pane, measure) = mount(ignoringSafeArea: true)
+            pane.attention.isHovered = true
+            settle(window)
+            #expect(measure.contentHeight == height)
+        }
+    }
+
     @Test("outside a pane there is nobody to ask, and the footer shows")
     func shownOutsideAPane() {
         withPreferences {
             Preferences.footersOnDemand = true
             let (window, _, measure) = mount(inPane: false)
-            #expect(measure.contentHeight == height - band)
+            #expect(measure.contentHeight == height - bar)
             _ = window
         }
     }

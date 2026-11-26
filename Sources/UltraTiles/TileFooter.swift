@@ -224,18 +224,30 @@ public extension View {
     ///
     /// Under `Preferences.footersOnDemand` the band is there only while the pane is in use
     /// — see `TileFooterBand`.
+    ///
+    /// Under `Preferences.footersOnDemand` there is no band: the footer floats over the
+    /// foot of the content on glass, and only while the pane is in use — see
+    /// `TileFooterBand`.
     func tileFooter<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> some View {
         modifier(TileFooterBand(footer: footer()))
     }
 }
 
-/// The footer's band, and whether it is there.
+/// The footer at the foot of a tile: a band of its own, or — on demand — a bar on glass.
 ///
-/// Always, unless `Preferences.footersOnDemand` is on; then only while the pane is focused
-/// or under the pointer, and the content has the band the rest of the time. The band FOLDS
-/// — height to nothing — rather than leaving the tree: a footer keeps its state, and a
-/// menu opened from it keeps its anchor. It is still a frame the content stops at, never
-/// an overlay, for the reasons on `tileFooter`.
+/// With `Preferences.footersOnDemand` off it is the band `tileFooter` describes: a frame
+/// the content stops at, always there.
+///
+/// On, the footer is there only while the pane is focused or under the pointer, and it
+/// FLOATS: a bar on glass over the foot of the content, the way the Todo list's progress
+/// bar does, the same distance in from the bottom of the pane as from its sides. This is
+/// not the see-through overlay the band replaced — the bar is a surface of its own — and
+/// the content is told about it the way a window tells its content about a toolbar: as
+/// safe area, for as long as the bar is up. A scroll view keeps its frame and gains the
+/// room at its end, so nothing in it moves and its last row still scrolls clear; a toast,
+/// a composer, anything else anchored to the foot stands above the bar. Content that
+/// would rather be covered than resized — the browser's page — ignores the bottom safe
+/// area and says so.
 ///
 /// Outside a pane — a preview, a test's hosting view — there is nobody to ask, and the
 /// footer shows.
@@ -245,25 +257,37 @@ private struct TileFooterBand<Footer: View>: ViewModifier {
     @State private var link = PaneLink()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isShown: Bool {
+    /// In from the pane's sides and up from its foot, alike.
+    private let inset: CGFloat = 8
+
+    private var floats: Bool {
         _ = prefs.revision
-        guard Preferences.footersOnDemand, let attention = link.attention else { return true }
-        return attention.isHeld
+        return Preferences.footersOnDemand
     }
 
+    private var isHeld: Bool { link.attention?.isHeld ?? true }
+
     func body(content: Content) -> some View {
-        let isShown = isShown
+        let floats = floats
+        let isUp = floats && isHeld
         VStack(spacing: 0) {
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-            footer
-                .frame(height: isShown ? nil : 0, alignment: .top)
-                .clipped()
-                .opacity(isShown ? 1 : 0)
-                .allowsHitTesting(isShown)
-                .accessibilityHidden(!isShown)
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaPadding(.bottom, isUp ? Token.Space.tileHeaderHeight + inset : 0)
+                .overlay(alignment: .bottom) {
+                    if isUp {
+                        footer
+                            .ultraToastGlass()
+                            .padding([.horizontal, .bottom], inset)
+                            .transition(reduceMotion
+                                        ? .opacity
+                                        : .move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+            if !floats { footer }
         }
         .background(PaneAttentionReader(link: link))
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isShown)
+        .animation(reduceMotion ? Token.Motion.chromeFade : Token.Motion.toast, value: isUp)
     }
 }
 
