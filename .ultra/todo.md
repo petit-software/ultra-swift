@@ -7,6 +7,7 @@
 ## Inactive projects across launches
 
 - [x] A project that is inactive — marked by hand, or by the clock — is inactive still when the app opens fresh, through its agents relaunching, until a new turn begins in it or it is marked active (`AgentStateTracker.restoreInactive`)
+- [x] An inactive project wakes when an agent in it starts asking, and when a relaunched agent's banner runs straight on into a turn (`AgentStateTracker.bannerLimit`); the answer window has no tab for a turn that merely finished in a project still inactive
 
 ## Agents follow a light/dark switch
 

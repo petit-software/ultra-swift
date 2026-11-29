@@ -175,7 +175,13 @@ final class AnswerPanel {
             for (paneID, state) in monitor.stateByPane
             where Self.wantsAnswer(state, since: isPinned ? nil : awaySince)
                 && dismissed[paneID] != state.since {
-                if let entry = entry(for: paneID, state: state) { next.append(entry) }
+                guard let entry = entry(for: paneID, state: state) else { continue }
+                // A project put away is not news when something in it finishes — the
+                // banner of an agent relaunched in it, a turn it was put away during —
+                // and a tab for it would be for a project the sidebar shows asleep.
+                // An agent ASKING wakes its project (`AgentStateTracker.observe`).
+                if !Self.isAsking(state), case .inactive = monitor.stateBySession[entry.workspaceID] { continue }
+                next.append(entry)
             }
         }
         // The pane being answered stays while the keyboard is in the window: its agent

@@ -135,6 +135,10 @@ public struct AgentPaneReading: Equatable, Sendable {
 public struct AgentStateTracker: Equatable, Sendable {
     /// How long a turn that has been seen stays "done" before it is "inactive".
     public static let inactiveAfter: TimeInterval = 1800
+    /// How long a restored pane's agent can be working, the first time it is seen, and
+    /// still be starting up. A banner is a few seconds of output and `AgentTurnTracker.silence`
+    /// of quiet; past this, a prompt was typed before the banner was seen to end.
+    public static let bannerLimit: TimeInterval = 45
 
     public private(set) var stateByPane: [PaneID: AgentState] = [:]
     public private(set) var stateBySession: [UUID: AgentState] = [:]
@@ -147,7 +151,8 @@ public struct AgentStateTracker: Equatable, Sendable {
         /// Put back from the last launch (`restoreInactive`) rather than put away in
         /// this one. A restored pane relaunches its agent, and the banner it prints is
         /// output like any other — so for these an agent seen working for the FIRST
-        /// time is it starting, not a turn, and does not bring the session back.
+        /// time is it starting, not a turn, and does not bring the session back —
+        /// unless it goes on past `bannerLimit`, or ends in a question.
         public var restored = false
     }
 
@@ -177,13 +182,28 @@ public struct AgentStateTracker: Equatable, Sendable {
                 let previous = stateByPane[paneID]
                 guard let state = Self.state(of: pane, previous: previous,
                                              viewed: isViewed, at: now) else { continue }
-                if case .working = state {
-                    if case .working = previous {} else if previous != nil || !restored { turnBegan = true }
+                switch state {
+                case .working(let since):
+                    if case .working = previous {
+                        // A banner does not run on. One that does had a prompt typed
+                        // under it before it was seen to finish, and is a turn.
+                        if restored, now.timeIntervalSince(since) >= Self.bannerLimit { turnBegan = true }
+                    } else if previous != nil || !restored {
+                        turnBegan = true
+                    }
+                case .needsYou:
+                    // An agent that starts asking wants the person, however it got
+                    // there: at the end of a turn that was running when the session
+                    // was put away, or of one taken for a banner.
+                    if case .needsYou = previous {} else { turnBegan = true }
+                case .done, .inactive:
+                    break
                 }
                 nextPanes[paneID] = state
                 states.append(state)
             }
-            // A new turn is what brings a session back from being put away.
+            // A new turn is what brings a session back from being put away — or an
+            // agent in it beginning to ask.
             if turnBegan { putAway[session] = nil }
             if let rolled = AgentState.rollup(states) { nextSessions[session] = rolled }
         }
@@ -201,6 +221,7 @@ public struct AgentStateTracker: Equatable, Sendable {
     /// state — the Agents overview goes on saying what it is doing — but the session's
     /// row does not: it is put away until a new turn BEGINS in it (`observe`), so a
     /// turn that was running when it was marked finishes without bringing it back.
+    /// One that stops to ASK does bring it back: that is the agent needing the person.
     /// A session with no agent at all is put away the same way.
     public mutating func markInactive(_ session: UUID, panes: some Sequence<PaneID>, at now: Date = Date()) {
         var states: [AgentState] = []
