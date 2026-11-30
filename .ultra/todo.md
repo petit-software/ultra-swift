@@ -44,3 +44,13 @@
 
 - [x] Settings ▸ Tiles: show a pane's footer only while the pointer is over the pane or the pane is focused (`Preferences.footersOnDemand`); View ▸ Footers on Demand, and the palette
 - [x] Under the setting every footer floats over the foot of its pane on glass, as the Todo progress bar does, as far in from the bottom as from the sides; scroll views gain the room at their end, a toast or composer stands above the bar, and the browser's page is covered rather than resized (`TileFooterBand`)
+
+## New Terminal in the sidebar; one Add Project button on the belt
+
+- [x] Sidebar: a `+ New Terminal` row under the last project, the column's width — a session on no project, as the belt's `+` is (`NewTerminalRow`)
+- [x] Belt: the sidebar's Add Project button — the stack with a plus, and its menu — in place of the `+` and the folder (`AddProjectButton`)
+- [x] The `+ New Terminal` row stands off the last project, and a selected project's glass keeps its shadow: the row's cell no longer cuts it off (`UnclippedRow`)
+
+## Launch with a new terminal
+
+- [x] Settings ▸ General ▸ Startup: when Ultra opens, reopen the last projects or start with a new terminal (`Preferences.launchContent`)

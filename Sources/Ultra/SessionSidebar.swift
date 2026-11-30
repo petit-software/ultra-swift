@@ -492,6 +492,10 @@ struct SessionSidebar: View {
                                 if menuRowID == store.workspaceID { SelectedProjectWash.menuRing }
                             })
             }
+            // Under the last project, the column's width: what the belt's `+` is at
+            // the end of its tabs. Not one of `SidebarRowPress`'s rows, which are the
+            // projects, so the press is the button's own.
+            NewTerminalRow(height: rowHeight) { sessions.openShell() }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { listFrame = $0 }
         .background {
@@ -952,6 +956,91 @@ private struct SessionRowGhost: View {
     }
 }
 
+/// The row under the last project: `+ New Terminal`, a session on no project
+/// (`SessionList.openShell`) — the `+` after the belt's last tab, in the sidebar. A row
+/// of the list, as wide as the column and laid out as a project's row is, so it reads as
+/// the next place in the list; in the secondary ink, since it is not a project yet. It
+/// scrolls with the projects and is never selected.
+///
+/// The keyboard path is File ▸ New Shell Session (⇧⌘T), where the palette finds it too.
+private struct NewTerminalRow: View {
+    /// A project row's height (`SessionSidebar.rowHeight`).
+    let height: CGFloat
+    let action: () -> Void
+    @State private var isHovering = false
+    /// The space between the last project and this row.
+    private static let gap: CGFloat = 10
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                    .frame(width: SessionRow.iconWidth, height: 16)
+                Text("New Terminal")
+                    .font(Token.Type_.tileTitle)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(isHovering ? Token.Colour.label : Token.Colour.secondaryLabel)
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+            // The whole row, not the glyph and the words.
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        // Parted from the projects, as the Agents row above them is: it is not one.
+        // On the row, under its minimum height, for the reason given there.
+        .padding(.top, Self.gap)
+        // Never the keyboard's: it would take first responder from the shell it opens.
+        .focusable(false)
+        .onHover { isHovering = $0 }
+        .selectionDisabled()
+        // The pill a selected project wears, as a wash while the pointer is on it.
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: SelectedProjectWash.radius, style: .continuous)
+                .fill(Token.Colour.selectionWash.opacity(isHovering ? 0.5 : 0))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 1)
+                .padding(.top, Self.gap))
+        .help("New terminal — a session on no project (⇧⌘T)")
+        .accessibilityLabel("New terminal")
+    }
+}
+
+/// Lets what a row's background draws fall outside the row: every view from this one
+/// up to the table's row stops clipping to its bounds. A list row's background is drawn
+/// in a view the size of its cell, which clips; the selected project's glass has a
+/// shadow that reaches past it. The rows on either side draw nothing where it falls.
+private struct UnclippedRow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Probe() }
+    func updateNSView(_ view: NSView, context: Context) { (view as? Probe)?.unclip() }
+
+    private final class Probe: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            unclip()
+        }
+
+        // A row is reused, and laid out again when its project folds: asked again then.
+        override func layout() {
+            super.layout()
+            unclip()
+        }
+
+        func unclip() {
+            var next: NSView? = self
+            while let view = next {
+                view.clipsToBounds = false
+                view.layer?.masksToBounds = false
+                if view is NSTableRowView { break }
+                next = view.superview
+            }
+        }
+    }
+}
+
 /// A selected row's capsule — a project's, or the Agents row's: Liquid Glass, the same
 /// the belt's selected tab wears, so every place that says "this one" says it the same
 /// way. The sidebar has no surface of its own now, so the capsule is glass on the
@@ -976,6 +1065,9 @@ private struct SelectedProjectWash: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 1)
         .opacity(isSelected ? 1 : 0)
+        // The glass throws a shadow, and the pill is a point inside its cell: the cell
+        // cut the shadow off in a straight line under the pill.
+        .background { UnclippedRow().accessibilityHidden(true) }
     }
 
     /// The ring round a row while its right-click menu is up: the system's colour for
@@ -1075,7 +1167,7 @@ private struct SidebarColumnChrome: NSViewRepresentable {
 /// a recent one. There were three buttons at that end, one per way in: a bottom bar is
 /// the easiest place in an app to accumulate buttons nobody presses, and a menu names
 /// each of them where three glyphs side by side had to be learnt. The session tab belt
-/// still carries `+` and the folder on their own.
+/// carries the same button at its trailing end.
 ///
 /// Everything else a session can do is on the row itself.
 private struct SessionSidebarBar: View {
@@ -1161,9 +1253,11 @@ private struct ProjectFilterButton: View {
 /// session on no folder, its shell in the home directory (`SessionList.openShell`) — a
 /// new one, an empty folder or a clone, an existing folder, and the recent ones. Each is
 /// a File menu command first: New Shell Session, New Project…, Open Folder….
-private struct AddProjectButton: View {
+struct AddProjectButton: View {
     @Bindable var sessions: SessionList
     @Bindable var ui: UIState
+    /// The strip it is in: the sidebar's bar, or the session tab belt.
+    var size: ProjectControlSize = .bar
     let openFolder: () -> Void
 
     var body: some View {
@@ -1180,13 +1274,18 @@ private struct AddProjectButton: View {
                 }
             }
         } label: {
-            ProjectBarLabel(symbol: "rectangle.stack.fill.badge.plus")
+            ProjectBarLabel(symbol: "rectangle.stack.fill.badge.plus", size: size)
         }
-        // As `OpenProjectButton` has it, and for its reasons.
+        // A button menu in the plain button style, so the label is drawn as it is written.
+        // `.borderlessButton` hands it to an AppKit control that draws the glyph at the
+        // system's size in a box of its own — whatever font and frame the label asks for —
+        // and deaf to `size`.
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
+        // Belt and braces with the `foregroundStyle` in the label: the tint is what a menu
+        // style reaches for first when it draws a label.
         .tint(Token.Colour.secondaryLabel)
         .help("Add a project")
         .accessibilityLabel("Add project")
@@ -1222,68 +1321,9 @@ enum SessionLook {
     }
 }
 
-/// The two ways a project gets into this window, as the controls the sidebar's bar and the
-/// session tab belt both carry: `+` for a project that does not exist yet, the folder for
-/// one that does. One definition, so the two places cannot drift apart.
-///
-/// NEW is a plain button, not a menu: the choice between an empty folder and a clone
-/// belongs in the sheet, where both are visible at once and the fields under them explain
-/// what each one needs.
-struct NewProjectButton: View {
-    @Bindable var ui: UIState
-    var size: ProjectControlSize = .bar
-
-    var body: some View {
-        Button { ui.isCreatingProject = true } label: {
-            ProjectBarLabel(symbol: "plus.capsule.fill", size: size)
-        }
-        .buttonStyle(.plain)
-        .help("New project — an empty folder or a clone (⇧⌘N)")
-        .accessibilityLabel("New project")
-    }
-}
-
-/// OPEN. Clicking opens a folder; holding drops the recents. The plain menu made the common
-/// case — "a project I have not opened before" — two clicks and a read.
-struct OpenProjectButton: View {
-    @Bindable var sessions: SessionList
-    var size: ProjectControlSize = .bar
-    let openFolder: () -> Void
-
-    var body: some View {
-        Menu {
-            ForEach(RecentProjects.list, id: \.self) { path in
-                Button(ShellPaneFactory.abbreviate(path)) { sessions.open(directory: path) }
-            }
-            if !RecentProjects.list.isEmpty { Divider() }
-            Button("Open Folder…") { openFolder() }
-        } label: {
-            ProjectBarLabel(symbol: "folder.fill", size: size)
-        } primaryAction: {
-            openFolder()
-            // Whether or not a folder was chosen: the button took first responder the
-            // moment it was pressed, and a cancelled panel leaves it there.
-            sessions.selected?.reclaimKeyboardFocus()
-        }
-        // A button menu in the plain button style, so the label is drawn as it is written.
-        // `.borderlessButton` hands it to an AppKit control that draws the glyph at the
-        // system's size in a box of its own — whatever font and frame the label asks for —
-        // which left the folder a size under the `+` beside it, and deaf to `size`.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        // Belt and braces with the `foregroundStyle` in the label: the tint is what a menu
-        // style reaches for first when it draws a label.
-        .tint(Token.Colour.secondaryLabel)
-        .help("Open an existing project in this window (⌘T)")
-        .accessibilityLabel("Open project")
-    }
-}
-
 /// The label is the whole hit target, padded rather than framed, so the press area matches
 /// what a bottom-bar button looks like instead of being a 12pt glyph you have to aim at.
-/// Shared by both controls so the two cannot end up different sizes.
+/// Shared by the bar's controls so they cannot end up different sizes.
 ///
 /// The size and the box come from `ChromeIconLabel` — the control a pane header and a tile
 /// footer wear — rather than from numbers of their own. They WERE their own numbers (14pt in
@@ -1306,16 +1346,16 @@ struct ProjectBarLabel: View {
             // semibold read as thin here in a way it does not on a pane's solid surface.
             .font(.system(size: size.glyph, weight: .bold))
             // Stated, not inherited. One of these is a `Button` and the other is a `Menu`,
-            // and a borderless menu draws its label in the CONTROL tint while a plain button
-            // takes the foreground it is given — so the pair rendered in two different
-            // colours despite sharing this label.
+            // and a menu draws its label in the CONTROL tint while a plain button takes the
+            // foreground it is given — so the two rendered in different colours despite
+            // sharing this label.
             .foregroundStyle(tint ?? Token.Colour.secondaryLabel)
             .frame(width: size.width, height: size.height)
             .contentShape(.rect)
     }
 }
 
-/// How large the two project controls are drawn, which depends on the strip they are in.
+/// How large a project control is drawn, which depends on the strip it is in.
 @MainActor
 enum ProjectControlSize {
     /// The sidebar's bar: a pane header's control, for the reason on `ProjectBarLabel`.

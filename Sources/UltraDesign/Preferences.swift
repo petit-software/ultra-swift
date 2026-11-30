@@ -182,6 +182,34 @@ public enum Preferences {
         }
     }
 
+    /// What the first window of a launch comes up with.
+    public enum LaunchContent: String, CaseIterable, Sendable, Identifiable {
+        /// Every project the last run had open, as it was left.
+        case lastProjects
+        /// One terminal on no project, and nothing of the last run.
+        case newTerminal
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .lastProjects: "Reopen My Last Projects"
+            case .newTerminal: "Start with a New Terminal"
+            }
+        }
+    }
+
+    /// The last projects by default, which is what a launch has always done.
+    public static var launchContent: LaunchContent {
+        get {
+            store.string(forKey: prefix + "launchContent")
+                .flatMap(LaunchContent.init(rawValue:)) ?? .lastProjects
+        }
+        set {
+            guard newValue != launchContent else { return }
+            store.set(newValue.rawValue, forKey: prefix + "launchContent")
+            post()
+        }
+    }
+
     public static var themeMode: ThemeMode {
         get {
             store.string(forKey: prefix + "themeMode")
@@ -418,7 +446,7 @@ public enum Preferences {
 
     public static func reset() {
         for key in ["accentColour", "terminalFontSize", "terminalBackgroundOpacity", "themeMode",
-                    "notifiesOnAgentCompletion", "agentAttention", "showsMenuBarIcon", "audibleBell", "promptMenus",
+                    "notifiesOnAgentCompletion", "agentAttention", "launchContent", "showsMenuBarIcon", "audibleBell", "promptMenus",
                     "linkClick", "opensLinksInBrowserPane",
                     "showsHiddenFiles", "portsInterval", "resourcesInterval", "gitInterval",
                     "pausePollingWhenOccluded", "defaultTodoPath", "defaultContextPath",
@@ -562,6 +590,11 @@ public final class PreferencesModel {
     public func linkClick() -> Binding<Preferences.LinkClick> {
         Binding(get: { _ = self.revision; return Preferences.linkClick },
                 set: { Preferences.linkClick = $0 })
+    }
+
+    public func launchContent() -> Binding<Preferences.LaunchContent> {
+        Binding(get: { _ = self.revision; return Preferences.launchContent },
+                set: { Preferences.launchContent = $0 })
     }
 
     public func agentAttention() -> Binding<Preferences.AgentAttention> {

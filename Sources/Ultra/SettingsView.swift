@@ -294,6 +294,9 @@ private struct GeneralSettings: View {
     var body: some View {
         Form {
             Section {
+                Picker("When Ultra opens", selection: prefs.launchContent()) {
+                    ForEach(Preferences.LaunchContent.allCases) { Text($0.title).tag($0) }
+                }
                 LabeledContent("New windows open in") {
                     HStack(spacing: 6) {
                         Text(startFolderLabel)
@@ -311,7 +314,11 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Startup")
             } footer: {
-                SettingNote("Left unset, Ultra reopens the project you used most recently — "
+                SettingNote("Ultra can open with the projects you had last time, or with one "
+                            + "new terminal and nothing else; your projects stay in "
+                            + "Open Recent. The folder is for a window with nothing to "
+                            + "reopen. "
+                            + "Left unset, Ultra reopens the project you used most recently — "
                             + "which is right until you stop opening new ones, and then it is "
                             + "the same folder every launch. Naming one here settles it. "
                             + "Launching from a terminal still wins: that is a choice about "

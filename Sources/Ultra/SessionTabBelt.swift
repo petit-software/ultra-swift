@@ -52,7 +52,7 @@ struct SessionTabBelt: View {
 
     private static let spacing: CGFloat = 2
     private static let inset: CGFloat = 4
-    /// Between New and Open, and between the pair and the last tab.
+    /// Between the Add Project button and the last tab.
     private static let controlSpacing: CGFloat = 10
     /// How close to the belt's end the pointer has to be to scroll it.
     private static let autoscrollEdge: CGFloat = 28
@@ -64,19 +64,15 @@ struct SessionTabBelt: View {
     private static let viewport = "session-belt"
 
     var body: some View {
-        // The tabs, then — at the trailing end, outside the scrolling — the sidebar bar's two
-        // controls, so a collapsed sidebar does not take New and Open away with it.
+        // The tabs, then — at the trailing end, outside the scrolling — the sidebar bar's
+        // Add Project button, so a collapsed sidebar does not take it away. It was `+` and
+        // a folder, two glyphs to learn beside the tabs' own `+`; the menu names each way in.
         HStack(spacing: 0) {
             tabs
-            // A size up from the sidebar's pair and held apart, as the tabs beside them
-            // are: side by side at a header's size they were one small target with two
-            // pictures on it.
-            HStack(spacing: Self.controlSpacing) {
-                NewProjectButton(ui: ui, size: .belt)
-                OpenProjectButton(sessions: sessions, size: .belt, openFolder: openFolder)
-            }
-            .padding(.leading, Self.controlSpacing)
-            .padding(.trailing, Self.inset)
+            // A size up from the sidebar's, as the tabs beside it are.
+            AddProjectButton(sessions: sessions, ui: ui, size: .belt, openFolder: openFolder)
+                .padding(.leading, Self.controlSpacing)
+                .padding(.trailing, Self.inset)
         }
         // A pane header plus 10pt, for tabs 10pt taller than a header's controls.
         .frame(height: Self.height)

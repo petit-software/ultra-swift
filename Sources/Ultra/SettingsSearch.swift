@@ -23,6 +23,9 @@ struct SettingsOption: Identifiable, Equatable {
 enum SettingsSearch {
     /// Every option, in the order the panes list them.
     static let options: [SettingsOption] = [
+        .init(pane: .general, section: "Startup", title: "When Ultra opens",
+              keywords: ["launch", "startup", "reopen", "restore", "last projects",
+                         "new terminal", "fresh terminal", "empty"]),
         .init(pane: .general, section: "Startup", title: "New windows open in",
               keywords: ["start folder", "default project", "launch"]),
         .init(pane: .general, section: "Updates", title: "Check for updates automatically",

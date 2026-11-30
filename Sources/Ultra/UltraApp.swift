@@ -312,6 +312,13 @@ final class WorkspaceModel {
         }
         // The first window of a launch reopens every session the last run had, which is what
         // makes a window of sessions worth arranging: it is still there tomorrow.
+        // Unless Settings ▸ General says a launch starts with a new terminal
+        // (`Preferences.launchContent`): then it is one shell on no project, and the
+        // projects of the last run are in Open Recent.
+        if isFirst, Preferences.launchContent == .newTerminal {
+            sessions.openShell()
+            return
+        }
         if isFirst, sessions.restoreSaved() { return }
         // A window that replaces a closed one takes that window's sessions back, still
         // running. They used to be left where they were: this window skipped their
@@ -1431,7 +1438,7 @@ private struct WindowBarControlStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             // Button menus in the plain style, so each label is drawn as it is written —
-            // see `OpenProjectButton` — and with no chevron: the glyph is the disclosure.
+            // see `AddProjectButton` — and with no chevron: the glyph is the disclosure.
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
