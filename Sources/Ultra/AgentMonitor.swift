@@ -53,6 +53,8 @@ final class AgentMonitor {
     /// What each session's agent work comes to for a glance: working, needs you, done
     /// unread, done, inactive — see `AgentState`. What the sidebar's rows show.
     private(set) var states = AgentStateTracker()
+    /// Which session each pane sampled last tick was in (`sample`).
+    private var sessionOfPane: [PaneID: UUID] = [:]
     private(set) var stateBySession: [UUID: AgentState] = [:]
     /// States the demo puts on projects, over whatever is read from their panes: an
     /// inactive project takes half an hour to come by honestly. Empty outside the demo.
@@ -165,7 +167,16 @@ final class AgentMonitor {
                 if let agent = sample.agent { present[paneID] = agent }
             }
         }
-        observe(present)
+        // Last tick's panes too: an agent that finished by its pane closing is in
+        // nobody's samples now, and its project is still the one it was in.
+        var sessions = sessionOfPane
+        var current: [PaneID: UUID] = [:]
+        for (workspaceID, samples) in byWorkspace {
+            for paneID in samples.keys { current[paneID] = workspaceID }
+        }
+        sessions.merge(current) { _, now in now }
+        sessionOfPane = current
+        observe(present, sessions: sessions)
         observeTerminals(byWorkspace)
         observeStatuses(byWorkspace)
         // After the states, so a pane arriving on the overview wears its state at once.
@@ -303,14 +314,23 @@ final class AgentMonitor {
     /// Keyed by pane, not counted, because a count cannot tell "one finished and another
     /// started" from "nothing happened" — and those are the two things this has to
     /// distinguish to say anything true about a completion.
-    func observe(_ present: [PaneID: String]) {
+    func observe(_ present: [PaneID: String], sessions: [PaneID: UUID] = [:]) {
         for completion in tracker.observe(present, at: now()) {
-            announceIfWorthIt(completion)
+            announceIfWorthIt(completion, in: sessions[completion.paneID])
         }
         update(to: tracker.running.count)
     }
 
-    private func announceIfWorthIt(_ completion: AgentCompletion) {
+    /// Whether a session is inactive — put away by hand, or by the clock. Such a
+    /// project is not heard from: no notification for what ends or asks in it, and no
+    /// tab in the answer window, until a new turn begins in it or it is marked active.
+    func isPutAway(_ session: UUID?) -> Bool {
+        guard let session, case .inactive = stateBySession[session] else { return false }
+        return true
+    }
+
+    private func announceIfWorthIt(_ completion: AgentCompletion, in workspaceID: UUID?) {
+        guard !isPutAway(workspaceID) else { return }
         guard AgentCompletionPolicy.shouldNotify(
             duration: completion.duration,
             isEnabled: Preferences.notifiesOnAgentCompletion,
@@ -325,6 +345,7 @@ final class AgentMonitor {
     private func announceIfWorthIt(_ end: AgentTurnEnd, in workspaceID: UUID?) {
         // The answer window says it instead (`AnswerPanel`), and both would be twice.
         guard Preferences.agentAttention == .notification else { return }
+        guard !isPutAway(workspaceID) else { return }
         guard AgentCompletionPolicy.shouldNotifyTurnEnd(
             duration: end.duration,
             rangBell: end.rangBell,

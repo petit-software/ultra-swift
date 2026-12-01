@@ -176,11 +176,11 @@ final class AnswerPanel {
             where Self.wantsAnswer(state, since: isPinned ? nil : awaySince)
                 && dismissed[paneID] != state.since {
                 guard let entry = entry(for: paneID, state: state) else { continue }
-                // A project put away is not news when something in it finishes — the
-                // banner of an agent relaunched in it, a turn it was put away during —
-                // and a tab for it would be for a project the sidebar shows asleep.
-                // An agent ASKING wakes its project (`AgentStateTracker.observe`).
-                if !Self.isAsking(state), case .inactive = monitor.stateBySession[entry.workspaceID] { continue }
+                // A project put away is not heard from, whether something in it
+                // finishes or asks — the banner of an agent relaunched in it, a turn
+                // it was put away during — and a tab for it would be for a project
+                // the sidebar shows asleep.
+                if monitor.isPutAway(entry.workspaceID) { continue }
                 next.append(entry)
             }
         }

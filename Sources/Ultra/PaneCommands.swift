@@ -902,16 +902,36 @@ enum PaneCommands {
     /// fourteen bindings nobody would remember, and the kinds that earn a shortcut declare
     /// it on the menu item instead (`TileShortcut`). On the menu they are Pane ▸ New Pane
     /// and Pane ▸ Change Pane To, where the title is just the kind.
+    ///
+    /// The Shell is in the list with the rest. It was left out once, as the kind every
+    /// split already opens, and so the palette could open a Todo in a project and not a
+    /// shell — "shell" found only New Shell Session, which is a session on no project.
+    /// Shell and Agent show the key their menu item carries, as every other row does.
+    /// The project's agents by name are `agentPanes(in:)`.
     static let paneKinds: [AppCommand] =
-        PaneKind.offered.filter { $0.kind != .shell }.map { entry in
-            AppCommand(id: "pane.new.\(entry.kind.rawValue)",
+        PaneKind.offered.map { entry in
+            let isShell = entry.kind == .shell
+            let binding: KeyBinding? = switch entry.kind {
+            case .shell: KeyBinding("t", [.command, .option])
+            case .agent: KeyBinding("a", [.command, .option])
+            default: nil
+            }
+            return AppCommand(id: "pane.new.\(entry.kind.rawValue)",
                        title: "Add \(entry.title) Pane",
                        symbol: entry.symbol,
                        menuPath: ["Pane", "New Pane"],
-                       binding: nil,
+                       binding: binding,
                        // What it was called, so the old words still find it.
-                       keywords: ["New \(entry.title) Pane", "Open \(entry.title) Pane"],
-                       isEnabled: { ShellWorkspace.canOpen(entry.kind, in: $0) }) { store in
+                       keywords: ["New \(entry.title) Pane", "Open \(entry.title) Pane"]
+                           + (isShell ? ["Add Terminal Pane", "New Terminal Pane", "Open Terminal Pane"] : []),
+                       isEnabled: { store in
+                           // With no agent set up, Agent opens the project's Customize
+                           // sheet where one is added (`ShellWorkspace.offerAgents`) —
+                           // so it is not dimmed in a project for want of one.
+                           if entry.kind == .agent, ShellWorkspace.canOpenNewPane(in: store),
+                              store.workspaceDirectory != nil { return true }
+                           return ShellWorkspace.canOpen(entry.kind, in: store)
+                       }) { store in
                 ShellWorkspace.openTile(entry.kind, in: store)
             }
         }
@@ -930,6 +950,40 @@ enum PaneCommands {
                 ShellWorkspace.convert(store.tree.focused, to: entry.kind, in: store)
             }
         }
+
+    /// The project's agents by name: "Add Claude Code Pane" and "Change Pane to Claude
+    /// Code", as Pane ▸ New Pane and Pane ▸ Change Pane To list them. Built when asked,
+    /// as `sessionJumps` is — the list is the project's, read from its file, and differs
+    /// from one project to the next. "Add Agent Pane" (`paneKinds`) stays the default
+    /// one; these are for a project with more than one, and for typing an agent's name.
+    /// One that is not installed is dimmed rather than dropped, as on the menu.
+    @MainActor static func agentPanes(in store: LayoutStore) -> [AppCommand] {
+        let agents = ShellWorkspace.agents(in: store)
+        return agents.map { agent in
+            AppCommand(id: "pane.new.agent.\(agent.id)",
+                       title: "Add \(agent.name) Pane",
+                       symbol: "sparkles",
+                       menuPath: ["Pane", "New Pane"],
+                       keywords: ["New \(agent.name) Pane", "Open \(agent.name) Pane",
+                                  "Add Agent Pane", "New Agent Pane", agent.binary],
+                       isEnabled: { store in
+                           ShellWorkspace.canOpenNewPane(in: store) && ShellWorkspace.isAvailable(agent)
+                       }) { store in
+                ShellWorkspace.openShell(agent: agent, in: store)
+            }
+        } + agents.map { agent in
+            AppCommand(id: "pane.change.agent.\(agent.id)",
+                       title: "Change Pane to \(agent.name)",
+                       symbol: "sparkles",
+                       menuPath: ["Pane", "Change Pane To"],
+                       keywords: ["Change Pane to Agent", agent.binary],
+                       isEnabled: { store in
+                           !store.isFixedArrangement && ShellWorkspace.isAvailable(agent)
+                       }) { store in
+                ShellWorkspace.convert(store.tree.focused, toAgent: agent, in: store)
+            }
+        }
+    }
 
     /// Pointing a tile at a different folder, without the pointer.
     ///

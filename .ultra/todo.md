@@ -8,6 +8,7 @@
 
 - [x] A project that is inactive — marked by hand, or by the clock — is inactive still when the app opens fresh, through its agents relaunching, until a new turn begins in it or it is marked active (`AgentStateTracker.restoreInactive`)
 - [x] An inactive project wakes when an agent in it starts asking, and when a relaunched agent's banner runs straight on into a turn (`AgentStateTracker.bannerLimit`); the answer window has no tab for a turn that merely finished in a project still inactive
+- [x] An inactive project is not heard from: an agent asking in it no longer wakes it, and nothing that ends or asks in it sends a notification or gets a tab in the answer window — until a new turn begins in it or it is marked active (`AgentMonitor.isPutAway`)
 
 ## Agents follow a light/dark switch
 
@@ -54,3 +55,8 @@
 ## Launch with a new terminal
 
 - [x] Settings ▸ General ▸ Startup: when Ultra opens, reopen the last projects or start with a new terminal (`Preferences.launchContent`)
+
+## Palette: a shell or an agent pane in the project
+
+- [x] ⌘K finds Add Shell Pane (⌥⌘T) — the Shell was the one kind left out of the list — and Add Agent Pane shows ⌥⌘A and, in a project with no agent yet, opens Customize rather than sitting dimmed (`PaneCommands.paneKinds`)
+- [x] The project's agents by name: Add ‹agent› Pane and Change Pane to ‹agent›, as Pane ▸ New Pane lists them (`PaneCommands.agentPanes`)

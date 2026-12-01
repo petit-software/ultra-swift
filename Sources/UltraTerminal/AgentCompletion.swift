@@ -16,6 +16,14 @@ public struct RunningAgent: Equatable, Sendable {
 public struct AgentCompletion: Equatable, Sendable {
     public let command: String
     public let duration: TimeInterval
+    /// Where it ran, so whoever announces it can tell whose project it was in.
+    public let paneID: PaneID
+
+    public init(command: String, duration: TimeInterval, paneID: PaneID) {
+        self.command = command
+        self.duration = duration
+        self.paneID = paneID
+    }
 }
 
 /// Turns a series of "which panes have an agent right now" samples into completions.
@@ -42,7 +50,8 @@ public struct AgentCompletionTracker: Equatable, Sendable {
         for (paneID, agent) in running where present[paneID] != agent.command {
             completions.append(AgentCompletion(
                 command: agent.command,
-                duration: timestamp.timeIntervalSince(agent.startedAt)))
+                duration: timestamp.timeIntervalSince(agent.startedAt),
+                paneID: paneID))
         }
 
         for (paneID, command) in present where running[paneID]?.command != command {

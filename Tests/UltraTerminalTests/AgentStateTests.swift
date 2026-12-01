@@ -225,7 +225,7 @@ struct AgentStateTests {
         #expect(tracker.inactiveSessions.isEmpty)
     }
 
-    @Test("a restored session whose banner runs on into a turn comes back, as does one whose agent asks")
+    @Test("a restored session whose banner runs on into a turn comes back; one whose agent asks does not")
     func restoredBannerIntoTurn() {
         var tracker = AgentStateTracker()
         tracker.restoreInactive([session: t0])
@@ -241,29 +241,34 @@ struct AgentStateTests {
         #expect(tracker.stateBySession[session] == .working(since: t1))
         #expect(tracker.putAway[session] == nil)
 
-        // A short one that stops to ask before then comes back for the question.
+        // A short one that stops to ask before then stays away: the pane says it is
+        // asking, the session says nothing.
         var asking = AgentStateTracker()
         asking.restoreInactive([session: t0])
         asking.observe(reading(.working, lastOutput: t1), viewed: [], at: t1)
         let t4 = t1.addingTimeInterval(10)
         asking.observe(reading(.needsInput, lastOutput: t1, asking: true), viewed: [], at: t4)
-        #expect(asking.stateBySession[session] == .needsYou(since: t4))
-        #expect(asking.inactiveSessions.isEmpty)
+        #expect(asking.stateByPane[pane] == .needsYou(since: t4))
+        #expect(asking.stateBySession[session] == .inactive(since: t0))
+        #expect(asking.inactiveSessions == [session: t0])
     }
 
-    @Test("a turn running when its session was put away brings it back when it stops to ask")
+    @Test("a turn running when its session was put away leaves it away when it stops to ask")
     func markedInactiveThenAsks() {
         var tracker = AgentStateTracker()
         let working = reading(.working, lastOutput: t0)
         tracker.observe(working, viewed: [], at: t0)
-        tracker.markInactive(session, panes: [pane], at: t0.addingTimeInterval(10))
+        let away = t0.addingTimeInterval(10)
+        tracker.markInactive(session, panes: [pane], at: away)
         let t1 = t0.addingTimeInterval(20)
         tracker.observe(reading(.needsInput, lastOutput: t0, asking: true), viewed: [], at: t1)
-        #expect(tracker.stateBySession[session] == .needsYou(since: t1))
-        // Put away again while it asks, it stays away: the question was seen.
-        tracker.markInactive(session, panes: [pane], at: t1.addingTimeInterval(5))
-        tracker.observe(reading(.needsInput, lastOutput: t0, asking: true), viewed: [], at: t1.addingTimeInterval(6))
-        #expect(tracker.stateBySession[session] == .inactive(since: t1.addingTimeInterval(5)))
+        #expect(tracker.stateByPane[pane] == .needsYou(since: t1))
+        #expect(tracker.stateBySession[session] == .inactive(since: away))
+        // Answered, the agent goes back to work: that is a turn, and brings it back.
+        let t2 = t1.addingTimeInterval(30)
+        tracker.observe(reading(.working, lastOutput: t2), viewed: [], at: t2)
+        #expect(tracker.stateBySession[session] == .working(since: t2))
+        #expect(tracker.putAway[session] == nil)
     }
 
     @Test("marked active, a finished turn put away by hand is done as it was")

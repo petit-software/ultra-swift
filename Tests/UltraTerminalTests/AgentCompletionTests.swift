@@ -28,7 +28,7 @@ struct AgentCompletionTrackerTests {
         var tracker = AgentCompletionTracker()
         _ = tracker.observe([paneA: "claude"], at: t0)
         let done = tracker.observe([:], at: later(90))
-        #expect(done == [AgentCompletion(command: "claude", duration: 90)])
+        #expect(done == [AgentCompletion(command: "claude", duration: 90, paneID: paneA)])
         #expect(tracker.running.isEmpty)
     }
 
@@ -40,7 +40,7 @@ struct AgentCompletionTrackerTests {
         var tracker = AgentCompletionTracker()
         _ = tracker.observe([paneA: "claude"], at: t0)
         let done = tracker.observe([paneB: "codex"], at: later(45))
-        #expect(done == [AgentCompletion(command: "claude", duration: 45)])
+        #expect(done == [AgentCompletion(command: "claude", duration: 45, paneID: paneA)])
         #expect(tracker.running.count == 1)
     }
 
@@ -51,10 +51,10 @@ struct AgentCompletionTrackerTests {
         var tracker = AgentCompletionTracker()
         _ = tracker.observe([paneA: "claude"], at: t0)
         let done = tracker.observe([paneA: "codex"], at: later(50))
-        #expect(done == [AgentCompletion(command: "claude", duration: 50)])
+        #expect(done == [AgentCompletion(command: "claude", duration: 50, paneID: paneA)])
 
         let second = tracker.observe([:], at: later(70))
-        #expect(second == [AgentCompletion(command: "codex", duration: 20)],
+        #expect(second == [AgentCompletion(command: "codex", duration: 20, paneID: paneA)],
                 "the second agent inherited the first's start time")
     }
 
