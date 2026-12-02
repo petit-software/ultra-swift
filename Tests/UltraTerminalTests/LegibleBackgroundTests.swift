@@ -56,6 +56,36 @@ struct LegibleBackgroundTests {
         #expect(light.washed(surface, under: RGB(r: 1, g: 1, b: 1)) == nil)
     }
 
+    @Test("text mixed for an earlier pane is mixed again for this one; a pane that never changed is left alone")
+    func staleText() throws {
+        // Codex 0.171 on the light pane: body text, and a hint halfway to the background.
+        let body = RGB(r8: 62, g8: 63, b8: 68), hint = RGB(r8: 114, g8: 115, b8: 118)
+        #expect(dark.translated(body, from: []) == nil, "no earlier pane, nothing to go on")
+        #expect(light.translated(body, from: [dark]) == nil, "readable where it is")
+
+        let onDark = try #require(dark.translated(body, from: [light]))
+        #expect(onDark.contrast(with: dark.background) >= 7)
+        // The hint reads on the dark pane as sent, if only just, and is not touched.
+        #expect(dark.translated(hint, from: [light]) == nil)
+
+        // A colour keeps its hue and is lifted until it reads.
+        let blue = RGB(r8: 20, g8: 50, b8: 110)
+        let lifted = try #require(dark.translated(blue, from: [light]))
+        #expect(lifted.contrast(with: dark.background) >= 4.5)
+        #expect(lifted.b > lifted.r && lifted.b > lifted.g)
+    }
+
+    @Test("Claude Code's own faint greys stay faint in a pane that has changed theme")
+    func faintTextIsKept() {
+        // Its light theme's subtle grey on the light pane, its dark theme's on the dark:
+        // drawn for the pane they are on, and low in contrast because they mean to be.
+        let subtleOnLight = RGB(r8: 175, g8: 175, b8: 175), subtleOnDark = RGB(r8: 80, g8: 80, b8: 80)
+        #expect(light.translated(subtleOnLight, from: [dark]) == nil)
+        #expect(dark.translated(subtleOnDark, from: [light]) == nil)
+        // Its dark theme's white, left on a pane turned light, is not faint: it is lost.
+        #expect(light.translated(RGB(r: 1, g: 1, b: 1), from: [dark]) != nil)
+    }
+
     // MARK: In a pane
 
     private func cell(_ shell: ShellTerminalView, column: Int = 0) -> Attribute {
@@ -129,5 +159,41 @@ struct LegibleBackgroundTests {
         feed(shell, "\u{1b}[100mfirst\u{1b}[0m" + String(repeating: "\r\n", count: terminal.rows + 5))
         let first = try #require(terminal.getScrollInvariantLine(row: terminal.buffer.totalLinesTrimmed))
         #expect(rgb(first[0].attribute.bg) != nil)
+    }
+
+    @Test("Codex's transcript and composer, drawn for the light pane, follow it to the dark one")
+    func staleTextFollowsTheTheme() throws {
+        let shell = ShellTerminalView(spec: ShellSpec(theme: .light))
+        // As Codex sends them: bold text in a colour of its own on the pane, then a
+        // composer row — the mark and the text in that colour, the rest of the row blank.
+        let transcript = "\u{1b}[H\u{1b}[1m\u{1b}[38;2;62;63;68;49mRan\u{1b}[0m ok"
+        let composer = "\u{1b}[2;1H\u{1b}[38;2;62;63;68;48;2;240;240;240m> hi\u{1b}[39m  \u{1b}[0m"
+        feed(shell, transcript + composer)
+        #expect(cell(shell).fg == .trueColor(red: 62, green: 63, blue: 68), "left alone on its own pane")
+
+        func row(_ index: Int, _ column: Int) -> Attribute {
+            shell.getTerminal().getLine(row: index)![column].attribute
+        }
+        func check() throws {
+            let ran = row(0, 0)
+            #expect(try #require(rgb(ran.fg)).contrast(with: dark.background) >= 7)
+            #expect(ran.style.contains(.bold))
+            #expect(ran.bg == .defaultColor)
+            #expect(row(0, 4).fg == .defaultColor)
+
+            let surface = try #require(rgb(row(1, 0).bg))
+            #expect(dark.foreground.contrast(with: surface) >= 7, "the composer is a tint of the dark pane")
+            #expect(try #require(rgb(row(1, 2).fg)).contrast(with: surface) >= 7)
+            #expect(row(1, 5).bg == row(1, 0).bg, "the blank end of the row went with it")
+        }
+        shell.apply(theme: .dark)
+        try check()
+        // Codex still thinks the pane is light, and redraws as before.
+        feed(shell, transcript + composer)
+        try check()
+
+        shell.apply(theme: .light)
+        #expect(try #require(rgb(row(0, 0).fg)).contrast(with: light.background) >= 7)
+        #expect(try #require(rgb(row(1, 2).fg)).contrast(with: try #require(rgb(row(1, 0).bg))) >= 7)
     }
 }

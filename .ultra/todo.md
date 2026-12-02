@@ -24,6 +24,7 @@
   - [x] The pane itself in the window, not a copy of its text: the selected tab's pane visits a one-pane canvas there — colours, cursor, scrollback, selection, mouse — and goes home when the tab changes or the window closes; the window is larger and resizable (`AnswerPanel.host`)
   - [x] Ultra Dev: View ▸ Demo: Answer Window, the palette, and a button in Settings ▸ Tuning show it on the front project's shells (`AnswerPanel.showPreview`)
 - [x] A neutral background the pane's own text cannot be read on — an agent's dark composer left on a light pane, Claude Code's `brightBlack` message block on the light theme — is washed to a tint of the pane as it is drawn, and when the theme changes (`LegibleBackgrounds`)
+- [x] Text in a colour an agent mixed from the theme it was launched on — Codex's transcript and composer, dark greys left on a pane turned dark — is redrawn in the pane's own colours when the theme changes, and its composer with it (`LegibleBackgrounds.translated`)
 
 ## Git pane: open a changed file
 

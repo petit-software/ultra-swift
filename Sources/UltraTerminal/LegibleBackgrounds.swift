@@ -114,11 +114,77 @@ public struct LegibleBackgrounds: Sendable, Equatable {
         if let text, text.contrast(with: result) < text.contrast(with: surface) { return nil }
         return result
     }
+
+    // MARK: Text in a colour of an earlier pane
+
+    /// A surface this close to a pane's background was mixed from it: Codex's composer is
+    /// at 1.1 on a light pane and 1.4 on a dark one.
+    public static let tint = 1.6
+    /// Below this, text of a colour of its own is taken for one left behind by a theme.
+    /// Lower than `readable`, and on purpose: a program writes faint text of its own — a
+    /// hint, a placeholder, Claude Code's subtle grey at 2.2 on a light pane — and that
+    /// is to stay faint. What a theme leaves behind is far below it: Codex's body text
+    /// for the light pane is at 1.6 on the dark one.
+    public static let lost = 2.0
+    /// What text lifted out of an unreadable colour is brought up to, at most.
+    public static let comfortable = 4.5
+
+    /// Whether `surface` is a tint of this pane's background — a composer drawn for it.
+    public func isTint(_ surface: RGB) -> Bool {
+        surface.chroma <= Self.neutral && surface.contrast(with: background) < Self.tint
+    }
+
+    /// The colour to draw `text` in instead, or nil when it is fine as it is.
+    ///
+    /// Codex does not write in the default foreground. It reads the pane's two colours
+    /// once, at launch, and mixes its own from them — body text a little off the
+    /// foreground, hints halfway to the background — and sends those as true colour,
+    /// which no change of theme reaches. Turn a light pane dark and its transcript is
+    /// dark grey on dark.
+    ///
+    /// So text that cannot be read where it is drawn, and COULD be read on a pane this
+    /// one has been (`earlier`), is taken to have been mixed for that pane and is mixed
+    /// again for this one: a grey at the same place between this pane's foreground and
+    /// background, a colour lifted towards the foreground until it reads. A pane that has
+    /// never changed has no `earlier`, and nothing a program draws in it is touched.
+    ///
+    /// `surface` is what the text sits on when that is not the pane itself.
+    public func translated(_ text: RGB, on surface: RGB? = nil,
+                           from earlier: [LegibleBackgrounds]) -> RGB? {
+        let under = surface ?? background
+        let now = text.contrast(with: under)
+        guard now < Self.lost,
+              let origin = earlier.max(by: {
+                  text.contrast(with: $0.background) < text.contrast(with: $1.background)
+              }) else { return nil }
+        let before = text.contrast(with: origin.background)
+        guard before > now else { return nil }
+
+        let result: RGB
+        if text.chroma <= Self.neutral {
+            result = foreground.mixed(with: background, by: origin.position(of: text))
+        } else {
+            let wanted = min(before, Self.comfortable)
+            result = stride(from: 0.1, through: 1.0, by: 0.1).lazy
+                .map { text.mixed(with: foreground, by: $0) }
+                .first { $0.contrast(with: under) >= wanted } ?? foreground
+        }
+        return result.contrast(with: under) > now ? result : nil
+    }
+
+    /// Where a grey lies between this pane's foreground (0) and its background (1).
+    private func position(of color: RGB) -> Double {
+        func level(_ c: RGB) -> Double { (c.r + c.g + c.b) / 3 }
+        let (from, to) = (level(foreground), level(background))
+        guard abs(to - from) > 0.01 else { return 0 }
+        return min(max((level(color) - from) / (to - from), 0), 1)
+    }
 }
 
 // MARK: - Applying it to a terminal's cells
 
-/// Rewrites the cells of a SwiftTerm buffer whose background `LegibleBackgrounds` washes.
+/// Rewrites the cells of a SwiftTerm buffer whose background `LegibleBackgrounds` washes,
+/// and whose text it translates.
 ///
 /// In the buffer, because that is the only place SwiftTerm lets it be done: the colour a
 /// cell is drawn in is resolved inside the renderer, CoreGraphics' and Metal's both, with
@@ -126,6 +192,9 @@ public struct LegibleBackgrounds: Sendable, Equatable {
 @MainActor
 final class BackgroundWasher {
     private var rule: LegibleBackgrounds
+    /// The themes this pane has had before, newest last: the ones a program still
+    /// running in it may be drawing for. See `LegibleBackgrounds.translated`.
+    private var earlier: [LegibleBackgrounds] = []
     /// What each attribute seen so far turns into; nil for one that is left alone. A
     /// screen is a few dozen attributes repeated thousands of times, so the rule runs
     /// once for each and the sweep is a dictionary lookup per run of cells.
@@ -143,6 +212,9 @@ final class BackgroundWasher {
     func themeChanged(_ theme: TerminalTheme, in terminal: Terminal) {
         let new = LegibleBackgrounds(theme: theme)
         guard new != rule else { return }
+        earlier.removeAll { $0 == new || $0 == rule }
+        earlier.append(rule)
+        if earlier.count > 4 { earlier.removeFirst() }
         rule = new
         decisions.removeAll(keepingCapacity: true)
         sweptThrough = 0
@@ -176,8 +248,11 @@ final class BackgroundWasher {
         for column in 0..<line.count {
             var cell = line[column]
             let attribute = cell.attribute
-            // The overwhelmingly common cell, decided without a lookup.
-            if attribute.bg == .defaultColor || attribute.bg == .defaultInvertedColor { continue }
+            // The overwhelmingly common cell, decided without a lookup: nothing under it,
+            // and either no colour of its own or no earlier pane it could have been for.
+            if attribute.bg == .defaultColor || attribute.bg == .defaultInvertedColor,
+               earlier.isEmpty || attribute.fg == .defaultColor
+                || attribute.fg == .defaultInvertedColor { continue }
             if attribute != last {
                 last = attribute
                 lastDecision = decision(for: attribute)
@@ -200,12 +275,42 @@ final class BackgroundWasher {
     private func decide(_ attribute: Attribute) -> Attribute? {
         // Reverse video draws the foreground as the background: a different surface, and
         // one made of the pane's own two colours, which always read.
-        guard !attribute.style.contains(.inverse),
-              let surface = color(attribute.bg) else { return nil }
+        guard !attribute.style.contains(.inverse) else { return nil }
+        let isOnPane = attribute.bg == .defaultColor
+        let surface = color(attribute.bg)
+        guard isOnPane || surface != nil else { return nil }
         let text = attribute.fg == .defaultColor ? nil : color(attribute.fg)
         if attribute.fg != .defaultColor, text == nil { return nil }
-        guard let washed = rule.washed(surface, under: text) else { return nil }
-        return mint.attribute(like: attribute, background: washed)
+
+        var background: LegibleBackgrounds.RGB?
+        var foreground: LegibleBackgrounds.RGB?
+        if let surface {
+            if let washed = rule.washed(surface, under: text) {
+                background = washed
+            } else if let text, isStale(attribute.fg), let washed = rule.washed(surface),
+                      earlier.contains(where: { $0.isTint(surface) }),
+                      let translated = rule.translated(text, on: washed, from: earlier) {
+                // A composer and the text in it, both mixed for an earlier pane: the
+                // pair comes over together, where a chip the program chose stays a chip.
+                background = washed
+                foreground = translated
+            }
+        }
+        if foreground == nil, let text, isStale(attribute.fg), isOnPane || background != nil {
+            foreground = rule.translated(text, on: background, from: earlier)
+        }
+        guard background != nil || foreground != nil else { return nil }
+        return mint.attribute(like: attribute, foreground: foreground, background: background)
+    }
+
+    /// Whether a foreground can have been left behind by a theme. Not the sixteen: those
+    /// are the theme's own and changed with it.
+    private func isStale(_ color: Attribute.Color) -> Bool {
+        switch color {
+        case .trueColor: return true
+        case .ansi256(let code): return code >= 16
+        case .defaultColor, .defaultInvertedColor: return false
+        }
     }
 
     private func color(_ color: Attribute.Color) -> LegibleBackgrounds.RGB? {
@@ -217,7 +322,7 @@ final class BackgroundWasher {
     }
 }
 
-/// Makes an `Attribute` with a background of our choosing.
+/// Makes an `Attribute` with colours of our choosing.
 ///
 /// SwiftTerm's `Attribute` can be read from outside the package and not built: its
 /// initialiser is internal and its fields are set-private. What CAN make one is a
@@ -234,7 +339,23 @@ private final class AttributeMint {
     private lazy var terminal = Terminal(delegate: delegate,
                                          options: TerminalOptions(cols: 4, rows: 2))
 
-    func attribute(like original: Attribute, background: LegibleBackgrounds.RGB) -> Attribute? {
+    func attribute(like original: Attribute, foreground: LegibleBackgrounds.RGB?,
+                   background: LegibleBackgrounds.RGB?) -> Attribute? {
+        func code(_ color: Attribute.Color, _ rgb: LegibleBackgrounds.RGB?,
+                  base: Int) -> (String?, Attribute.Color)? {
+            if let rgb {
+                let (r, g, b) = rgb.bytes
+                return ("\(base);2;\(r);\(g);\(b)", .trueColor(red: r, green: g, blue: b))
+            }
+            switch color {
+            case .ansi256(let code): return ("\(base);5;\(code)", color)
+            case .trueColor(let r, let g, let b): return ("\(base);2;\(r);\(g);\(b)", color)
+            case .defaultColor: return (nil, color)
+            case .defaultInvertedColor: return nil
+            }
+        }
+        guard let (fgCode, fg) = code(original.fg, foreground, base: 38),
+              let (bgCode, bg) = code(original.bg, background, base: 48) else { return nil }
         var codes = ["0"]
         let styles: [(CharacterStyle, String)] = [
             (.bold, "1"), (.dim, "2"), (.italic, "3"), (.blink, "5"),
@@ -249,22 +370,16 @@ private final class AttributeMint {
         case .dotted: codes.append("4:4")
         case .dashed: codes.append("4:5")
         }
-        switch original.fg {
-        case .ansi256(let code): codes.append("38;5;\(code)")
-        case .trueColor(let r, let g, let b): codes.append("38;2;\(r);\(g);\(b)")
-        case .defaultColor, .defaultInvertedColor: break
-        }
+        if let fgCode { codes.append(fgCode) }
         switch original.underlineColor {
         case .ansi256(let code)?: codes.append("58;5;\(code)")
         case .trueColor(let r, let g, let b)?: codes.append("58;2;\(r);\(g);\(b)")
         default: break
         }
-        let (r, g, b) = background.bytes
-        codes.append("48;2;\(r);\(g);\(b)")
+        if let bgCode { codes.append(bgCode) }
         terminal.feed(text: "\u{1b}[H\u{1b}[\(codes.joined(separator: ";"))mx")
         guard let made = terminal.getLine(row: 0)?[0].attribute,
-              made.bg == .trueColor(red: r, green: g, blue: b),
-              made.fg == original.fg, made.style == original.style,
+              made.bg == bg, made.fg == fg, made.style == original.style,
               made.underlineStyle == original.underlineStyle,
               made.underlineColor == original.underlineColor else { return nil }
         return made
