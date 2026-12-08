@@ -33,12 +33,13 @@ struct TileFooterBandTests {
     }
 
     /// A tile with a footer, in a pane when `inPane`, in a window.
-    private func mount(inPane: Bool = true, ignoringSafeArea: Bool = false) -> (window: NSWindow, pane: Pane, measure: Measure) {
+    private func mount(inPane: Bool = true, ignoringSafeArea: Bool = false,
+                       reveal: TileFooterReveal = .preference) -> (window: NSWindow, pane: Pane, measure: Measure) {
         let measure = Measure()
         let tile = Color.clear
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measure.contentHeight = $0 }
             .ignoresSafeArea(.container, edges: ignoringSafeArea ? .bottom : [])
-            .tileFooter { TileFooter(summary: "12 shown") { TileFooterButton(symbol: "trash", help: "Delete") {} } }
+            .tileFooter(reveal: reveal) { TileFooter(summary: "12 shown") { TileFooterButton(symbol: "trash", help: "Delete") {} } }
         let frame = CGRect(x: 0, y: 0, width: 300, height: height)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: tile)
@@ -117,6 +118,26 @@ struct TileFooterBandTests {
             Preferences.footersOnDemand = true
             let (window, pane, measure) = mount(ignoringSafeArea: true)
             pane.attention.isHovered = true
+            settle(window)
+            #expect(measure.contentHeight == height)
+        }
+    }
+
+    @Test("a footer revealed on hover floats with the setting off, and focus does not bring it up")
+    func onHoverOnly() {
+        withPreferences {
+            let (window, pane, measure) = mount(reveal: .onHover)
+            #expect(measure.contentHeight == height)
+
+            pane.attention.isFocused = true
+            settle(window)
+            #expect(measure.contentHeight == height)
+
+            pane.attention.isHovered = true
+            settle(window)
+            #expect(measure.contentHeight == height - bar)
+
+            pane.attention.isHovered = false
             settle(window)
             #expect(measure.contentHeight == height)
         }

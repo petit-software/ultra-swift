@@ -530,7 +530,8 @@ private struct TileSettings: View {
                 SettingNote("On, a pane's footer is there while the pane is focused or the "
                             + "pointer is over it, and folded away otherwise — the pane's "
                             + "content has the room. Every footer control is also in the "
-                            + "Pane menu. View ▸ Footers on Demand is the same switch.")
+                            + "Pane menu. View ▸ Footers on Demand is the same switch. A "
+                            + "browser pane's footer shows only under the pointer either way.")
             }
 
             Section {

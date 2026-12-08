@@ -228,9 +228,25 @@ public extension View {
     /// Under `Preferences.footersOnDemand` there is no band: the footer floats over the
     /// foot of the content on glass, and only while the pane is in use — see
     /// `TileFooterBand`.
-    func tileFooter<Footer: View>(@ViewBuilder _ footer: () -> Footer) -> some View {
-        modifier(TileFooterBand(footer: footer()))
+    ///
+    /// A tile whose content is a page rather than a list — the browser — asks for
+    /// `.onHover` instead, whatever the setting says: see `TileFooterReveal`.
+    func tileFooter<Footer: View>(reveal: TileFooterReveal = .preference,
+                                  @ViewBuilder _ footer: () -> Footer) -> some View {
+        modifier(TileFooterBand(footer: footer(), reveal: reveal))
     }
+}
+
+/// When a tile's footer is there.
+public enum TileFooterReveal: Sendable {
+    /// As `Preferences.footersOnDemand` says: always, in a band of its own — or, on
+    /// demand, floating while the pane is focused or under the pointer.
+    case preference
+    /// Floating, and only while the pointer is over the pane, whatever the setting says.
+    /// Focus does not bring it up: a page being read or typed into has the keyboard for
+    /// as long as that lasts, and a bar that stayed up with it would cover the foot of
+    /// the page the whole time.
+    case onHover
 }
 
 /// The footer at the foot of a tile: a band of its own, or — on demand — a bar on glass.
@@ -253,6 +269,7 @@ public extension View {
 /// footer shows.
 private struct TileFooterBand<Footer: View>: ViewModifier {
     let footer: Footer
+    var reveal: TileFooterReveal = .preference
     @State private var prefs = PreferencesModel.shared
     @State private var link = PaneLink()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -262,10 +279,13 @@ private struct TileFooterBand<Footer: View>: ViewModifier {
 
     private var floats: Bool {
         _ = prefs.revision
-        return Preferences.footersOnDemand
+        return reveal == .onHover || Preferences.footersOnDemand
     }
 
-    private var isHeld: Bool { link.attention?.isHeld ?? true }
+    private var isHeld: Bool {
+        guard let attention = link.attention else { return true }
+        return reveal == .onHover ? attention.isHovered : attention.isHeld
+    }
 
     func body(content: Content) -> some View {
         let floats = floats

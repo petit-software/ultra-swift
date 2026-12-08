@@ -37,15 +37,18 @@ public struct BrowserTile: View {
             // selected tab's rather than the first one that was ever put there.
             BrowserPage(session: session)
                 .id(session.id)
-                // Under a floating footer (Footers on Demand) the page keeps the whole
-                // pane and the bar covers its foot: making room would re-lay the page
+                // The footer floats (see below), and the page keeps the whole pane
+                // while the bar covers its foot: making room would re-lay the page
                 // out every time the pointer crossed the pane.
                 .ignoresSafeArea(.container, edges: .bottom)
         }
         .tileToast(session.error.map(TileNotice.unreachable), dismiss: { session.error = nil }) {
             Button("Retry") { session.reload() }
         }
-        .tileFooter { footer }
+        // Only while the pointer is over the pane, with or without Footers on Demand:
+        // the pane is the page, and every control in the bar is on Pane ▸ Browser
+        // with a key.
+        .tileFooter(reveal: .onHover) { footer }
         // Another tab is another web view, and the one that had the keyboard has just left
         // the window. A turn later, so the new one is in it. An empty tab takes the caret
         // in its address field instead, as it appears.
