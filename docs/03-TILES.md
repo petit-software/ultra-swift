@@ -515,10 +515,12 @@ link worth keeping open.
   the tile factory like an editor's tabs. A rebuilt pane gets the same `WKWebView`s back,
   scrolled where they were, instead of a reload. A web view is made the first time its tab
   is shown, not when a workspace is restored, so a restored tab nobody looks at costs nothing.
-- Tabs: the plus in the footer, or Pane ▸ Browser ▸ New Browser Tab (⌃⌘T), opens an empty
-  one with the caret in its address field. The strip (`TileTabStrip`, the editor's) appears
-  above the address field with the second tab and goes with it. Next and Previous Browser
-  Tab are ⌃⌘] and ⌃⌘[; Close Browser Tab is the tab's X, its context menu and the palette,
+- Tabs: the plus at the end of the address belt, or Pane ▸ Browser ▸ New Browser Tab (⌃⌘T), opens an empty
+  one with the caret in its address field. Every tab is an address field on the one line
+  the address always had (`BrowserAddressBelt`), not a strip over it: the showing tab's is
+  the field you type in, the others show their address and come forward on a click, and
+  tabs cost the page no height. Next and Previous Browser
+  Tab are ⌃⌘] and ⌃⌘[; Close Browser Tab is the showing tab's X and the palette,
   with no chord of its own — ⌘W closes the pane. The last tab cannot be closed.
   `target="_blank"` and `window.open` open a tab.
 - The record keeps the showing tab's URL in `command`, its page title as the pane's title

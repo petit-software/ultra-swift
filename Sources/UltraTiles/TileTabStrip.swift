@@ -21,9 +21,8 @@ struct TileTab<ID: Hashable>: Identifiable {
 /// live, beside a shell. A strip costs one line of height whatever the width, and scrolls
 /// sideways when there is more open than fits, with the selected tab kept in view.
 ///
-/// Shared by the editor and the browser, so a tab is the same object in both: the editor
-/// had the only one, and a browser's written beside it would have been a second size and
-/// a second hover within the week.
+/// Shared by the editor and the chat, so a tab is the same object in both. The browser's
+/// tabs are its address fields instead — see `BrowserAddressBelt`.
 struct TileTabStrip<ID: Hashable>: View {
     let tabs: [TileTab<ID>]
     let selectedID: ID?

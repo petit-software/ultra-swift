@@ -2,8 +2,8 @@ import SwiftUI
 import UltraDesign
 import WebKit
 
-/// Web pages in a pane: a row of tabs when there is more than one, an address field, the
-/// page, and the footer every tile has.
+/// Web pages in a pane: a belt of address fields, one for each tab; the page; and the
+/// footer every tile has.
 ///
 /// For the pages a developer keeps beside their shell — the dev server, the docs, the PR —
 /// not for browsing. So there is no search and no bookmarks. There ARE tabs: a pane was one
@@ -27,14 +27,11 @@ public struct BrowserTile: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            // Absent with one tab, which is a pane as it always was: a strip holding a
-            // single tab is a band of chrome saying what the header already says.
-            if tabs.sessions.count > 1 {
-                BrowserTabStrip(tabs: tabs)
-            }
-            // Keyed, so each tab has an address field of its own — what was being typed in
-            // one is not carried into the next — and the web view in the pane is the
-            // selected tab's rather than the first one that was ever put there.
+            // The tabs ARE the address fields: a second tab is a second field on the same
+            // line, not a strip of its own over it, so tabs cost the page no height.
+            BrowserAddressBelt(tabs: tabs)
+            // Keyed, so the web view in the pane is the selected tab's rather than the
+            // first one that was ever put there.
             BrowserPage(session: session)
                 .id(session.id)
                 // The footer floats (see below), and the page keeps the whole pane
@@ -74,9 +71,6 @@ public struct BrowserTile: View {
                 TileFooterButton(symbol: "arrow.clockwise", help: "Reload (⌘R)",
                                  isEnabled: session.requestedURL != nil) { session.reload() }
             }
-            // Here rather than at the end of the tab strip: the strip is not there with one
-            // tab, which is exactly when a second is asked for.
-            TileFooterButton(symbol: "plus", help: "New Tab (⌃⌘T)") { tabs.newTab() }
             TileFooterButton(symbol: "wrench.and.screwdriver", help: "Show Web Inspector (⌥⌘I)",
                              isEnabled: session.requestedURL != nil) {
                 session.showInspector()
@@ -100,49 +94,271 @@ public struct BrowserTile: View {
     }
 }
 
-/// The pane's pages as the tile's row of tabs — `TileTabStrip`, which the editor shares.
+/// The pane's tabs as a belt of address fields: every tab is its address in a capsule, side
+/// by side on the one line the address always had.
 ///
-/// A view of its own so a page's title arriving redraws the strip and not the page. The
-/// keyboard path along the row is ⌃⌘] / ⌃⌘[ (Pane ▸ Browser ▸ Next / Previous Browser Tab).
-private struct BrowserTabStrip: View {
+/// The selected tab's capsule is the field you type in. The others show where their page
+/// is, and a click brings that tab forward. The field keeps room to type in whatever the
+/// number of tabs: the others share what is left, down to their icon alone, and past that
+/// the belt scrolls sideways. The keyboard path along the belt
+/// is ⌃⌘] / ⌃⌘[ (Pane ▸ Browser ▸ Next / Previous Browser Tab), and ⌘L is the field.
+private struct BrowserAddressBelt: View {
     let tabs: BrowserTabs
+    /// The belt's own width, less its padding: what the tabs have to share.
+    @State private var width: CGFloat = 0
 
-    var body: some View {
-        TileTabStrip(tabs: tabs.sessions.map { session in
-                         TileTab(id: session.id,
-                                 title: Self.title(of: session),
-                                 symbol: "globe",
-                                 help: session.requestedURL?.absoluteString ?? "Nothing loaded yet",
-                                 accessibilityLabel: "Page, \(Self.title(of: session))")
-                     },
-                     selectedID: tabs.selectedID,
-                     label: "Open pages",
-                     truncation: .tail,
-                     // The strip and the address field under it are one block of chrome,
-                     // and the line belongs under the block — the page's own hairline.
-                     showsDivider: false,
-                     select: { tabs.select($0) },
-                     close: { tabs.close($0) })
+    private static let spacing: CGFloat = 6
+    private static let padding: CGFloat = 12
+    /// A tab behind the field is no wider than this, however much room there is.
+    private static let chipWidth: CGFloat = 150
+    /// Its icon and the capsule's ends. Narrower than `chipLabelWidth`, a chip is this.
+    private static let chipIconWidth: CGFloat = 40
+    /// The narrowest a chip can be and still say where its page is.
+    private static let chipLabelWidth: CGFloat = 76
+    /// What the field keeps for itself before the chips are given anything.
+    private static let fieldWidth: CGFloat = 200
+    /// The New Tab button after the last tab, and the gap before it.
+    private static let plusWidth: CGFloat = 28 + spacing
+
+    /// What each tab behind the field gets: its full width with room, an equal share of
+    /// what the field leaves without it, and its icon alone when a share is too narrow to
+    /// read an address in.
+    static func chipWidth(belt: CGFloat, tabs: Int) -> CGFloat {
+        guard tabs > 1 else { return chipWidth }
+        let chips = CGFloat(tabs - 1)
+        let share = (belt - plusWidth - min(fieldWidth, belt) - chips * spacing) / chips
+        return share < chipLabelWidth ? chipIconWidth : min(chipWidth, share)
     }
 
-    /// The page's own title; until it has one, where it is; and for a tab with no page,
-    /// what it is.
-    static func title(of session: BrowserSession) -> String {
-        session.title ?? session.requestedURL.map(BrowserSession.place(of:)) ?? "New Tab"
+    var body: some View {
+        let chip = Self.chipWidth(belt: width, tabs: tabs.sessions.count)
+        let chips = CGFloat(tabs.sessions.count - 1)
+        // What is left for the field, and never less than something to type in: with more
+        // tabs than that leaves room for, the belt is wider than the pane and scrolls.
+        let field = max(120, width - Self.plusWidth - chips * (chip + Self.spacing))
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                row(chip: chip, field: field)
+                    .padding(.horizontal, Self.padding)
+                    .padding(.top, 6)
+                    .padding(.bottom, 8)
+            }
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .onChange(of: tabs.selectedID) { _, selected in proxy.scrollTo(selected) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width - 2 * Self.padding } action: { width = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Open pages")
+    }
+
+    private func row(chip: CGFloat, field: CGFloat) -> some View {
+        HStack(spacing: Self.spacing) {
+            ForEach(tabs.sessions) { session in
+                let close: (() -> Void)? = tabs.canClose ? { tabs.close(session.id) } : nil
+                if session.id == tabs.selectedID {
+                    // Keyed by the tab, so what was being typed in one field is not
+                    // carried into the next.
+                    BrowserAddressField(session: session, close: close)
+                        .frame(width: field)
+                        .id(session.id)
+                } else {
+                    // No close here: a tab is closed from its own field, once it is the
+                    // one showing, so a click on a tab behind can only bring it forward.
+                    BrowserAddressChip(session: session,
+                                       showsAddress: chip > Self.chipIconWidth,
+                                       select: { tabs.select(session.id) })
+                        .frame(width: chip)
+                        .id(session.id)
+                }
+            }
+            // After the last tab, where the next one will appear. Also Pane ▸ Browser ▸
+            // New Browser Tab (⌃⌘T).
+            Button { tabs.newTab() } label: {
+                Image(systemName: "plus")
+                    .font(Token.Type_.body)
+                    .foregroundStyle(Token.Colour.secondaryLabel)
+                    .frame(width: 28)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .help("New Tab (⌃⌘T)")
+            .accessibilityLabel("New Tab")
+        }
+        // One height for the belt: a chip is as tall as the field beside it.
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// One tab's worth of the pane: its address field, and its page between two hairlines.
-private struct BrowserPage: View {
+/// The capsule a tab's address sits in — the composer's capsule, the Todo pane's add field,
+/// so the one place a tile takes typing looks the same in every tile. While its page is on
+/// its way the load fills the capsule from its leading end, under the address.
+///
+/// The leading slot is the page's lock or globe and, under the pointer on the showing tab
+/// of a pane with more than one, that tab's close control: ONE slot, as the tile tab strips have, so the
+/// address never moves as the pointer crosses the belt.
+private struct BrowserAddressCapsule<Content: View>: View {
     let session: BrowserSession
+    /// How strongly the capsule is filled: the field more than a tab behind it.
+    let fill: Double
+    /// Nil for a tab that is not showing, and for the pane's only tab, which cannot be closed.
+    let close: (() -> Void)?
+    @Binding var isHovering: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ZStack {
+                if isHovering, let close {
+                    Button(action: close) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9, weight: .bold))
+                            .frame(width: 16, height: 16)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Token.Colour.label)
+                    .help("Close Tab")
+                } else {
+                    Image(systemName: session.requestedURL?.scheme == "https" ? "lock.fill" : "globe")
+                        .font(Token.Type_.body)
+                        .foregroundStyle(Token.Colour.tertiaryLabel)
+                        .accessibilityHidden(true)
+                }
+            }
+            .frame(width: 16)
+            content
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .frame(maxHeight: .infinity)
+        .background {
+            Capsule(style: .continuous)
+                .fill(Token.Colour.label.opacity(fill))
+                .overlay { progressFill }
+                .clipShape(.capsule(style: .continuous))
+        }
+        .contentShape(.capsule)
+        .onHover { isHovering = $0 }
+    }
+
+    /// The load, as a second wash inside the capsule that grows from its leading end
+    /// under the address — the capsule itself is the progress bar. Gone when nothing is
+    /// loading, so a settled page's field is the plain capsule.
+    private var progressFill: some View {
+        GeometryReader { proxy in
+            Rectangle()
+                .fill(Token.Colour.accentInk.opacity(0.18))
+                .frame(width: max(0, proxy.size.width * session.progress))
+                .animation(Token.Motion.chromeFade, value: session.progress)
+        }
+        .opacity(session.isLoading ? 1 : 0)
+        .animation(Token.Motion.chromeFade, value: session.isLoading)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The selected tab's address: the field.
+private struct BrowserAddressField: View {
+    let session: BrowserSession
+    let close: (() -> Void)?
     /// What is in the field. Follows the page while the field is not being edited, and
     /// stops following the moment it is, so a redirect cannot overwrite what you are typing.
     @State private var draft = ""
     @State private var fieldFocused = false
+    @State private var isHovering = false
+
+    var body: some View {
+        BrowserAddressCapsule(session: session, fill: fieldFocused ? 0.09 : 0.06,
+                              close: close, isHovering: $isHovering) {
+            SingleLineField(placeholder: "Address — localhost:3000, or a URL",
+                            text: $draft, isFocused: $fieldFocused,
+                            onSubmit: submit, onCancel: cancel)
+        }
+        .onTapGesture { fieldFocused = true }
+        .animation(Token.Motion.chromeFade, value: fieldFocused)
+        .onAppear {
+            syncDraft()
+            // An empty tab is a question — where to? — so the caret starts in the field.
+            if session.requestedURL == nil { fieldFocused = true }
+        }
+        .onChange(of: session.requestedURL) { _, _ in syncDraft() }
+        .onChange(of: session.addressFocusRequest) { _, _ in fieldFocused = true }
+    }
+
+    private func submit() {
+        guard session.open(text: draft) else { return }
+        fieldFocused = false
+        // Return means "go there", and what you do next is read or click the page — the
+        // keyboard goes with you, so arrows and space scroll it straight away.
+        DispatchQueue.main.async { session.focusPage() }
+    }
+
+    /// Escape puts back what the page is on and hands the keyboard to the page.
+    private func cancel() {
+        syncDraft(force: true)
+        fieldFocused = false
+        if session.requestedURL != nil {
+            DispatchQueue.main.async { session.focusPage() }
+        }
+    }
+
+    private func syncDraft(force: Bool = false) {
+        guard force || !fieldFocused else { return }
+        draft = session.requestedURL.map(BrowserAddress.display) ?? ""
+    }
+}
+
+/// A tab that is not showing: its address, as the field would read, and a click away from
+/// being the field.
+private struct BrowserAddressChip: View {
+    let session: BrowserSession
+    /// False when the belt has room for the chip's icon and nothing else.
+    let showsAddress: Bool
+    let select: () -> Void
+    @State private var isHovering = false
+
+    /// The address without its scheme, which the lock or the globe beside it has said, so
+    /// a chip's width goes on the host.
+    private var address: String? {
+        session.requestedURL.map { url in
+            let text = BrowserAddress.display(url)
+            guard let scheme = url.scheme, url.host != nil,
+                  text.hasPrefix(scheme + "://") else { return text }
+            return String(text.dropFirst(scheme.count + 3))
+        }
+    }
+
+    var body: some View {
+        BrowserAddressCapsule(session: session, fill: isHovering ? 0.05 : 0.03,
+                              close: nil, isHovering: $isHovering) {
+            if showsAddress {
+                Text(address ?? "New Tab")
+                    .font(Token.Type_.tileSubtitle)
+                    .foregroundStyle(address == nil ? Token.Colour.tertiaryLabel
+                                                    : Token.Colour.secondaryLabel)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        // The keyboard path is Next / Previous Browser Tab on the Pane menu.
+        .onTapGesture(perform: select)
+        .help(session.title ?? session.requestedURL?.absoluteString ?? "Nothing loaded yet")
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Page, \(session.title ?? address ?? "New Tab")")
+        .accessibilityAction { select() }
+    }
+}
+
+/// The selected tab's page, between two hairlines.
+private struct BrowserPage: View {
+    let session: BrowserSession
 
     var body: some View {
         VStack(spacing: 0) {
-            addressBar
             // The page is somebody else's surface — usually white, in a pane that is not —
             // and it ran straight into the tile's chrome at both ends. A hairline where it
             // starts and another where it stops, so the page has edges of its own.
@@ -150,13 +366,6 @@ private struct BrowserPage: View {
             page
             hairline
         }
-        .onAppear {
-            syncDraft()
-            // An empty pane is a question — where to? — so the caret starts in the field.
-            if session.requestedURL == nil { fieldFocused = true }
-        }
-        .onChange(of: session.requestedURL) { _, _ in syncDraft() }
-        .onChange(of: session.addressFocusRequest) { _, _ in fieldFocused = true }
     }
 
     private var hairline: some View {
@@ -164,52 +373,6 @@ private struct BrowserPage: View {
             .fill(Token.Colour.divider)
             .frame(height: Token.Space.hairline)
             .accessibilityHidden(true)
-    }
-
-    /// The field in the composer's capsule — the Todo pane's add field, so the one place a
-    /// tile takes typing looks the same in every tile. A load progress line runs along its
-    /// foot while a page is on its way.
-    private var addressBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: session.requestedURL?.scheme == "https" ? "lock.fill" : "globe")
-                .font(Token.Type_.body)
-                .foregroundStyle(Token.Colour.tertiaryLabel)
-                .frame(width: 16)
-                .accessibilityHidden(true)
-            SingleLineField(placeholder: "Address — localhost:3000, or a URL",
-                            text: $draft, isFocused: $fieldFocused,
-                            onSubmit: submit, onCancel: cancel)
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 12)
-        .padding(.vertical, 7)
-        .background {
-            Capsule(style: .continuous)
-                .fill(Token.Colour.label.opacity(fieldFocused ? 0.09 : 0.06))
-        }
-        .overlay(alignment: .bottom) { progressLine }
-        .padding(.horizontal, 12)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
-        .contentShape(.rect)
-        .onTapGesture { fieldFocused = true }
-        .animation(Token.Motion.chromeFade, value: fieldFocused)
-    }
-
-    /// Inside the capsule's width, hugging its bottom edge. Gone when nothing is loading, so
-    /// a settled page has no line under its address at all.
-    private var progressLine: some View {
-        GeometryReader { proxy in
-            Capsule()
-                .fill(Token.Colour.accentInk)
-                .frame(width: max(0, proxy.size.width * session.progress), height: 2)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-        .padding(.horizontal, 14)
-        .opacity(session.isLoading ? 1 : 0)
-        .animation(Token.Motion.chromeFade, value: session.isLoading)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -234,28 +397,6 @@ private struct BrowserPage: View {
                 .foregroundStyle(Token.Colour.tertiaryLabel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func submit() {
-        guard session.open(text: draft) else { return }
-        fieldFocused = false
-        // Return means "go there", and what you do next is read or click the page — the
-        // keyboard goes with you, so arrows and space scroll it straight away.
-        DispatchQueue.main.async { session.focusPage() }
-    }
-
-    /// Escape puts back what the page is on and hands the keyboard to the page.
-    private func cancel() {
-        syncDraft(force: true)
-        fieldFocused = false
-        if session.requestedURL != nil {
-            DispatchQueue.main.async { session.focusPage() }
-        }
-    }
-
-    private func syncDraft(force: Bool = false) {
-        guard force || !fieldFocused else { return }
-        draft = session.requestedURL.map(BrowserAddress.display) ?? ""
     }
 }
 

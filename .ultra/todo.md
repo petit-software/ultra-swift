@@ -62,3 +62,9 @@
 
 - [x] ⌘K finds Add Shell Pane (⌥⌘T) — the Shell was the one kind left out of the list — and Add Agent Pane shows ⌥⌘A and, in a project with no agent yet, opens Customize rather than sitting dimmed (`PaneCommands.paneKinds`)
 - [x] The project's agents by name: Add ‹agent› Pane and Change Pane to ‹agent›, as Pane ▸ New Pane lists them (`PaneCommands.agentPanes`)
+
+## Browser: tabs are address fields
+
+- [x] Each tab is an address field on the address line — the showing tab's is the one you type in, the others show their address, come forward on a click, and only the showing tab closes, from the X under the pointer — and the tab strip over it is gone (`BrowserAddressBelt`)
+- [x] New Tab's plus is at the end of the address belt, after the last tab, and no longer in the footer
+- [x] A page loading or reloading fills its address capsule from the leading end, a translucent wash under the address, in place of the line along its foot
