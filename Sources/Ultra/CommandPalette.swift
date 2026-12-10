@@ -80,7 +80,9 @@ struct CommandPalette: View {
         // those are built here because neither list is a constant.
         return (PaneCommands.all + PaneCommands.agentPanes(in: store)
                 + PaneCommands.sessionJumps(in: store)).filter { command in
-            fuzzyMatch(query, command.title) || command.keywords.contains { fuzzyMatch(query, $0) }
+            // A kind of pane turned off in Settings is not offered here either.
+            !PaneKind.isForDisabledKind(command.id) &&
+            (fuzzyMatch(query, command.title) || command.keywords.contains { fuzzyMatch(query, $0) })
         }
     }
 

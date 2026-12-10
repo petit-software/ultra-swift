@@ -21,6 +21,10 @@ public final class BrowserTabs {
     /// Something a restore would need changed: a page, a title, the mode, the tabs
     /// themselves or which one is showing. The pane's header and its saved record follow.
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// Type text at the shell's prompt, and where a screenshot goes: what a tab needs to
+    /// send its annotations. Set by `TileFactory`, for every tab the pane has or will have.
+    @ObservationIgnored public var sendToShell: ((String) -> Void)?
+    @ObservationIgnored public var screenshotFolder: URL?
 
     /// - Parameters:
     ///   - urls: one entry per tab, nil for an empty one. An empty list is one empty tab.
@@ -123,6 +127,8 @@ public final class BrowserTabs {
             self.note(session)
         }
         session.openInNewTab = { [weak self] url in _ = self?.newTab(url: url) }
+        session.sendToShell = { [weak self] text in self?.sendToShell?(text) }
+        session.screenshotFolder = { [weak self] in self?.screenshotFolder }
     }
 
     /// A tab's page, title or mode changed. The mode is carried to the other tabs — each

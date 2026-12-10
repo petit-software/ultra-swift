@@ -141,7 +141,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String { rawValue.capitalized }
+    /// "Panes" for `tiles`: the app calls them panes everywhere a user reads, and the
+    /// case keeps its name because it is what a saved selection and the search hold.
+    var title: String { self == .tiles ? "Panes" : rawValue.capitalized }
 
     var symbol: String {
         switch self {
@@ -520,6 +522,22 @@ private struct TileSettings: View {
 
     var body: some View {
         Form {
+            Section {
+                ForEach(PaneKind.available.filter(\.canBeDisabled)) { entry in
+                    Toggle(isOn: prefs.flag({ entry.isEnabled },
+                                            { Preferences.setPane(entry.kind.rawValue, enabled: $0) })) {
+                        Label(entry.title, systemImage: entry.symbol)
+                    }
+                }
+            } header: {
+                Text("Kinds of pane")
+            } footer: {
+                SettingNote("Off, a kind is not offered — not in Pane ▸ New Pane or Change "
+                            + "Pane To, not in a pane's own menu, not in the palette. Panes "
+                            + "of that kind already open stay, and a file or a link that "
+                            + "needs one still opens one. Shell and Agent are always there.")
+            }
+
             Section {
                 Toggle("Show a footer only while its pane is in use",
                        isOn: prefs.flag({ Preferences.footersOnDemand },

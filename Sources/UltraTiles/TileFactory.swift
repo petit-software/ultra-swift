@@ -306,6 +306,8 @@ public final class TileFactory {
             pendingBrowse = nil
             browsers[paneID] = tabs
             tabs.onChange = { [weak self] in self?.noteBrowser(paneID, root: root) }
+            tabs.sendToShell = paneContext.injectIntoShell
+            tabs.screenshotFolder = context.projectRoot.appendingPathComponent(".ultra", isDirectory: true)
             view = BrowserHostingView(tile: BrowserTile(context: paneContext, tabs: tabs),
                                       tabs: tabs)
             view.setAccessibilityLabel("Browser")

@@ -38,6 +38,21 @@ struct PreferencesTests {
         }
     }
 
+    @Test("no kind of pane is off until one is turned off, and turning it on again leaves none")
+    func disabledPanes() {
+        clean {
+            #expect(Preferences.disabledPanes.isEmpty)
+            Preferences.setPane("ports", enabled: false)
+            Preferences.setPane("browser", enabled: false)
+            Preferences.setPane("ports", enabled: false)
+            #expect(Preferences.disabledPanes == ["ports", "browser"])
+            Preferences.setPane("ports", enabled: true)
+            #expect(Preferences.disabledPanes == ["browser"])
+            Preferences.setPane("browser", enabled: true)
+            #expect(Preferences.disabledPanes.isEmpty)
+        }
+    }
+
     @Test("the start folder is unset by default, round-trips, and resets")
     func defaultProjectFolder() {
         clean {

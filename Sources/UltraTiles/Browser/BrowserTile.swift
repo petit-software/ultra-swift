@@ -45,7 +45,13 @@ public struct BrowserTile: View {
         // Only while the pointer is over the pane, with or without Footers on Demand:
         // the pane is the page, and every control in the bar is on Pane ▸ Browser
         // with a key.
-        .tileFooter(reveal: .onHover) { footer }
+        .tileFooter(reveal: .onHover) {
+            // Over the bar the pointer is the arrow, not the annotating crosshair.
+            footer.onHover { session.setAnnotationPointer(overChrome: $0) }
+        }
+        // The bar leaves with the pointer, and a view that is taken away is not told the
+        // pointer left it: out of the pane is off the bar, whatever the bar last heard.
+        .onHover { if !$0 { session.setAnnotationPointer(overChrome: false) } }
         // Another tab is another web view, and the one that had the keyboard has just left
         // the window. A turn later, so the new one is in it. An empty tab takes the caret
         // in its address field instead, as it appears.
@@ -59,8 +65,9 @@ public struct BrowserTile: View {
     /// Navigation leads, the page's host trails — the footer rule every tile follows. Each
     /// control is also on Pane ▸ Browser with a key, so none of them is pointer-only.
     private var footer: some View {
-        TileFooter(summary: session.requestedURL.map(BrowserSession.place(of:)) ?? "",
-                   summaryHelp: session.requestedURL?.absoluteString) {
+        // No status line: the address is in the belt over the page, and said twice it only
+        // took the room. Annotate has the trailing corner instead — see `annotateControls`.
+        TileFooter(summary: "") {
             TileFooterButton(symbol: "chevron.backward", help: "Back (⌘[)",
                              isEnabled: session.canGoBack) { session.goBack() }
             TileFooterButton(symbol: "chevron.forward", help: "Forward (⌘])",
@@ -89,6 +96,32 @@ public struct BrowserTile: View {
                              help: session.isDark ? "Show Page Light (⌃⌘L)"
                                                   : "Show Page Dark (⌃⌘L)") {
                 session.toggleDark()
+            }
+        } trailing: {
+            annotateControls
+        }
+    }
+
+    /// Annotate, and — in the same place while it is on — Done, which sends. On its own at
+    /// the trailing end: it is a mode about the page, not one more thing to do to it.
+    @ViewBuilder
+    private var annotateControls: some View {
+        if session.isAnnotating {
+            let count = session.annotations.count
+            TileFooterButton(symbol: "xmark", help: "Discard Annotations") {
+                session.discardAnnotations()
+            }
+            TileFooterButton(symbol: "checkmark.circle.fill",
+                             help: count == 0 ? "Stop Annotating (⌃⌘A)"
+                                 : "Send \(count) Annotation\(count == 1 ? "" : "s") to the Shell (⌃⌘A)",
+                             tint: Token.Colour.accentInk) {
+                session.finishAnnotating()
+            }
+        } else {
+            TileFooterButton(symbol: "pointer.arrow.ipad",
+                             help: "Annotate Page — pick elements, comment, send to the shell (⌃⌘A)",
+                             isEnabled: session.canAnnotate) {
+                session.startAnnotating()
             }
         }
     }
@@ -381,6 +414,11 @@ private struct BrowserPage: View {
             emptyState
         } else {
             BrowserWebView(session: session)
+                .overlay {
+                    if let pick = session.pendingPick {
+                        BrowserCommentPlacement(session: session, pick: pick)
+                    }
+                }
         }
     }
 
@@ -397,6 +435,114 @@ private struct BrowserPage: View {
                 .foregroundStyle(Token.Colour.tertiaryLabel)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Puts the comment card beside the element it is about.
+///
+/// The page reports the element in its own viewport's units; the web view's width over the
+/// viewport's is the scale, whatever the zoom. The web view is not always the whole pane —
+/// a docked inspector takes part of it — so its frame in the container is where the
+/// viewport starts.
+struct BrowserCommentPlacement: View {
+    let session: BrowserSession
+    let pick: BrowserPick
+
+    static let cardSize = CGSize(width: 280, height: 104)
+
+    var body: some View {
+        GeometryReader { geometry in
+            BrowserCommentCard(session: session, pick: pick)
+                .frame(width: Self.cardSize.width)
+                .position(Self.centre(for: pick, webFrame: webFrame(in: geometry.size),
+                                      container: geometry.size))
+        }
+    }
+
+    /// The web view's frame, top-left origin, in the container the overlay covers.
+    private func webFrame(in container: CGSize) -> CGRect {
+        guard let view = session.existingWebView, let parent = view.superview,
+              view.frame.width > 0 else { return CGRect(origin: .zero, size: container) }
+        let frame = view.frame
+        let top = parent.isFlipped ? frame.minY : parent.bounds.height - frame.maxY
+        return CGRect(x: frame.minX, y: top, width: frame.width, height: frame.height)
+    }
+
+    /// Under the element when there is room, over it when there is not, and always wholly
+    /// inside the pane.
+    static func centre(for pick: BrowserPick, webFrame: CGRect, container: CGSize) -> CGPoint {
+        let scale = pick.viewport.width > 0 ? webFrame.width / pick.viewport.width : 1
+        let element = CGRect(x: webFrame.minX + pick.rect.minX * scale,
+                             y: webFrame.minY + pick.rect.minY * scale,
+                             width: pick.rect.width * scale, height: pick.rect.height * scale)
+        let gap: CGFloat = 8
+        let half = CGSize(width: cardSize.width / 2, height: cardSize.height / 2)
+        var y = element.maxY + gap + half.height
+        if y + half.height > container.height - gap {
+            y = element.minY - gap - half.height
+        }
+        y = min(max(y, half.height + gap), max(half.height + gap, container.height - half.height - gap))
+        var x = element.minX + half.width
+        x = min(max(x, half.width + gap), max(half.width + gap, container.width - half.width - gap))
+        return CGPoint(x: x, y: y)
+    }
+}
+
+/// The comment on a picked element: a field, and what can be done with it. In the pane, not
+/// in the page, so it looks and types like the rest of the app whatever the page's CSS is.
+///
+/// ↩ keeps the comment, ⎋ lets the element go. The field has the keyboard while it is up and
+/// the page gets it back after, so the next element can be picked with the arrows.
+struct BrowserCommentCard: View {
+    let session: BrowserSession
+    let pick: BrowserPick
+
+    @State private var comment = ""
+    @FocusState private var isFocused: Bool
+
+    private var isEdit: Bool { pick.existing != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(pick.text.isEmpty ? "<\(pick.tag)>" : "<\(pick.tag)> \(pick.text)")
+                .font(Token.Type_.monoSmall)
+                .foregroundStyle(Token.Colour.secondaryLabel)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            TextField("What should change?", text: $comment, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(Token.Type_.body)
+                .lineLimit(1...4)
+                .focused($isFocused)
+                .onSubmit { session.commitPick(comment: comment) }
+                .accessibilityLabel("Comment")
+            HStack(spacing: 10) {
+                if isEdit {
+                    Button("Remove") { session.commitPick(comment: "") }
+                        .foregroundStyle(Token.Colour.secondaryLabel)
+                }
+                Spacer(minLength: 0)
+                Button("Cancel") { session.cancelPick() }
+                    .foregroundStyle(Token.Colour.secondaryLabel)
+                    .help("Cancel (⎋)")
+                Button(isEdit ? "Update" : "Add") { session.commitPick(comment: comment) }
+                    .foregroundStyle(Token.Colour.accentInk)
+                    .fontWeight(.semibold)
+                    .help(isEdit ? "Update (↩)" : "Add (↩)")
+            }
+            .buttonStyle(.plain)
+            .font(Token.Type_.body)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .ultraToastGlass()
+        .onHover { session.setAnnotationPointer(overChrome: $0) }
+        .onExitCommand { session.cancelPick() }
+        // Another element picked while the card is up is another card's worth of state.
+        .task(id: pick) {
+            comment = session.pendingComment
+            isFocused = true
+        }
     }
 }
 
@@ -431,11 +577,48 @@ final class BrowserHostingView: NSHostingView<BrowserTile>, KeyboardTargetProvid
 /// Returns the SAME `WKWebView` every time it is made, because the session owns it. A pane
 /// rebuilt for any reason — and a tab come back to — gets its page as it was left, scrolled
 /// where it was, rather than a reload.
+///
+/// The web view is not the view SwiftUI lays out: it sits in a `BrowserWebContainer`. A
+/// docked Web Inspector is put in the web view's SUPERVIEW, beside it, and the web view's
+/// frame is cut down to make it room. With SwiftUI's own host as that superview the two
+/// fought over the frame — SwiftUI putting the page back over the whole pane, WebKit
+/// cutting it down again — and the pane blinked for as long as the inspector was open.
 struct BrowserWebView: NSViewRepresentable {
     let session: BrowserSession
 
-    func makeNSView(context: Context) -> WKWebView { session.webView }
-    func updateNSView(_ view: WKWebView, context: Context) {}
+    func makeNSView(context: Context) -> BrowserWebContainer {
+        BrowserWebContainer(webView: session.webView)
+    }
+
+    func updateNSView(_ view: BrowserWebContainer, context: Context) {}
+}
+
+/// A plain view that is the web view's superview, so a docked Web Inspector has somewhere
+/// of its own to go. SwiftUI sizes this; what is inside is WebKit's to divide.
+final class BrowserWebContainer: NSView {
+    private let webView: WKWebView
+
+    init(webView: WKWebView) {
+        self.webView = webView
+        super.init(frame: .zero)
+        autoresizesSubviews = true
+        webView.autoresizingMask = [.width, .height]
+        webView.frame = bounds
+        // Moves it out of the container it was in, if the pane was rebuilt.
+        addSubview(webView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        // Alone, the page has the whole pane. With the inspector docked beside it the
+        // split is WebKit's, kept through a resize by both views' autoresizing masks.
+        if subviews.count == 1, webView.superview === self, webView.frame != bounds {
+            webView.frame = bounds
+        }
+    }
 }
 
 #Preview("Browser — a page", traits: .fixedLayout(width: 460, height: 360)) {

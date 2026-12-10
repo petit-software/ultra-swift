@@ -281,7 +281,7 @@ can be sent into a fresh shell.
   is between them. Alongside it: the two `.gitignore` lines for `.ultra/chats/` and
   `.ultra/context.json`, and a one-line `CLAUDE.md` importing `AGENTS.md`, because Claude
   Code reads the one and Codex the other. Written when a project is created (File ▸ New
-  Project, off in Settings ▸ Tiles), refreshed on open **only if the section is already
+  Project, off in Settings ▸ Panes), refreshed on open **only if the section is already
   there**, and on request for any project from File ▸ Session ▸ Write AGENTS.md (⌃⌘A). The
   todo path it names is the one a Todo pane on that project would open, adopted `TODO.md`
   and relocations included, so the file and the pane never disagree.

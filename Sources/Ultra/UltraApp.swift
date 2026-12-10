@@ -1414,7 +1414,7 @@ struct AuroraToggle: View {
 /// Footers on Demand, ticked while it is on: a pane's footer shown only while the pane is
 /// focused or under the pointer (`Preferences.footersOnDemand`). One definition for the
 /// View menu and the window's `…` menu; `PaneCommands.toggleFootersOnDemand` is the same
-/// switch in the palette, and Settings ▸ Tiles has it too.
+/// switch in the palette, and Settings ▸ Panes has it too.
 struct FootersOnDemandToggle: View {
     @State private var revision = 0
 

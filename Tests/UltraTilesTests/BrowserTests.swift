@@ -309,3 +309,138 @@ struct BrowserTabsTests {
         #expect(factory.browserSession(for: paneID) == nil)
     }
 }
+
+@Suite("Browser annotations")
+@MainActor
+struct BrowserAnnotationsTests {
+    private func pick(existing: Int? = nil, rect: [Double] = [20, 30, 200, 40]) -> BrowserPick {
+        var body: [String: Any] = ["type": "pick", "url": "http://localhost:3000/pricing",
+                                   "selector": "main > h1", "tag": "h1", "text": "Simple pricing",
+                                   "rect": rect, "viewport": [800.0, 600.0]]
+        if let existing { body["id"] = existing }
+        return BrowserPick(message: body)!
+    }
+
+    @Test("the prompt is one line: the page, then each element, its words and its comment")
+    func prompt() {
+        let text = BrowserAnnotations.prompt(for: [
+            BrowserAnnotation(id: 4, page: "http://localhost:3000/pricing", selector: "main > h1",
+                              tag: "h1", text: "Simple pricing", comment: "make this\nsmaller"),
+            BrowserAnnotation(id: 9, page: "http://localhost:3000/pricing", selector: "#cta",
+                              tag: "button", text: "", comment: "primary colour"),
+        ], screenshot: "/tmp/a.png")
+        #expect(text == "On http://localhost:3000/pricing, make these changes: "
+                + "(1) <h1> “Simple pricing” at `main > h1`: make this smaller "
+                + "(2) <button> at `#cta`: primary colour "
+                + "Screenshot with the numbered markers: /tmp/a.png")
+        #expect(!text.contains("\n"))
+        #expect(BrowserAnnotations.prompt(for: []).isEmpty)
+    }
+
+    @Test("a second page is named where its comments start, and nothing typed can act on the terminal")
+    func promptAcrossPages() {
+        let text = BrowserAnnotations.prompt(for: [
+            BrowserAnnotation(id: 1, page: "http://a/", selector: "h1", tag: "h1", text: "A", comment: "x\u{1B}[2J\ry"),
+            BrowserAnnotation(id: 2, page: "http://b/", selector: "h2", tag: "h2", text: "B", comment: "z"),
+        ])
+        #expect(text == "On http://a/, make these changes: (1) <h1> “A” at `h1`: x [2J y On http://b/: (2) <h2> “B” at `h2`: z")
+    }
+
+    @Test("a message that is not a pick is not one")
+    func parsing() {
+        #expect(BrowserPick(message: ["type": "unpick"]) == nil)
+        #expect(BrowserPick(message: "pick") == nil)
+        #expect(BrowserPick(message: ["type": "pick", "selector": "h1", "rect": [1.0], "viewport": [1.0, 1.0]]) == nil)
+        let made = pick(existing: 3)
+        #expect(made.existing == 3)
+        #expect(made.rect == CGRect(x: 20, y: 30, width: 200, height: 40))
+        #expect(made.viewport == CGSize(width: 800, height: 600))
+    }
+
+    @Test("a comment is kept in order; an empty one is none; an edit changes or removes it")
+    func committing() {
+        let session = BrowserSession(url: URL(string: "http://localhost:3000"))
+        session.isAnnotating = true
+        session.pendingPick = pick()
+        session.commitPick(comment: "  smaller  ")
+        session.pendingPick = pick()
+        session.commitPick(comment: "   ")
+        session.pendingPick = pick()
+        session.commitPick(comment: "second")
+        #expect(session.annotations.map(\.comment) == ["smaller", "second"])
+        #expect(session.pendingPick == nil)
+        let first = session.annotations[0].id
+
+        session.pendingPick = pick(existing: first)
+        #expect(session.pendingComment == "smaller")
+        session.commitPick(comment: "larger")
+        #expect(session.annotations.map(\.comment) == ["larger", "second"])
+
+        session.pendingPick = pick(existing: first)
+        session.commitPick(comment: "")
+        #expect(session.annotations.map(\.comment) == ["second"])
+
+        session.discardAnnotations()
+        #expect(!session.isAnnotating)
+        #expect(session.annotations.isEmpty)
+    }
+
+    @Test("what is sent is typed at the shell and put on the clipboard")
+    func delivered() {
+        let session = BrowserSession(url: URL(string: "http://localhost:3000"))
+        var typed: [String] = [], copied: [String] = []
+        session.sendToShell = { typed.append($0) }
+        session.copyToClipboard = { copied.append($0) }
+        session.deliver("On http://a/, make these changes: (1) <h1> at `h1`: x")
+        session.deliver("")
+        #expect(typed == ["On http://a/, make these changes: (1) <h1> at `h1`: x"])
+        #expect(copied == typed)
+    }
+
+    @Test("the pointer is off the comment card once the card is gone")
+    func pointerLeavesWithTheCard() {
+        let session = BrowserSession(url: URL(string: "http://localhost:3000"))
+        session.isAnnotating = true
+        session.pendingPick = pick()
+        session.setAnnotationPointer(overChrome: true)
+        session.commitPick(comment: "smaller")
+        #expect(!session.annotationPointerOverChrome)
+        session.pendingPick = pick()
+        session.setAnnotationPointer(overChrome: true)
+        session.cancelPick()
+        #expect(!session.annotationPointerOverChrome)
+    }
+
+    @Test("a page that is not there cannot be annotated, and Done with no comments sends nothing")
+    func nothingToSend() {
+        let session = BrowserSession(url: URL(string: "http://localhost:3000"))
+        var sent: [String] = []
+        session.sendToShell = { sent.append($0) }
+        #expect(!session.canAnnotate)
+        session.startAnnotating()
+        #expect(!session.isAnnotating)
+        session.isAnnotating = true
+        session.finishAnnotating()
+        #expect(!session.isAnnotating)
+        #expect(sent.isEmpty)
+    }
+
+    @Test("the card sits under its element, over it at the foot of the pane, and always inside")
+    func placement() {
+        let container = CGSize(width: 800, height: 600)
+        let web = CGRect(origin: .zero, size: container)
+        let card = BrowserCommentPlacement.cardSize
+        let under = BrowserCommentPlacement.centre(for: pick(), webFrame: web, container: container)
+        #expect(under.y - card.height / 2 == CGFloat(78))
+        #expect(under.x - card.width / 2 == 20)
+        let over = BrowserCommentPlacement.centre(for: pick(rect: [700, 540, 90, 40]),
+                                                  webFrame: web, container: container)
+        #expect(over.y + card.height / 2 == CGFloat(532))
+        #expect(over.x + card.width / 2 == CGFloat(792))
+        // A web view half the viewport's width — zoomed, or beside a docked inspector.
+        let scaled = BrowserCommentPlacement.centre(for: pick(),
+                                                    webFrame: CGRect(x: 0, y: 100, width: 400, height: 300),
+                                                    container: container)
+        #expect(scaled.y - card.height / 2 == CGFloat(143))
+    }
+}

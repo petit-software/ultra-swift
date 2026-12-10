@@ -323,6 +323,26 @@ public enum Preferences {
         set { setFlag("footersOnDemand", newValue, current: footersOnDemand) }
     }
 
+    /// The kinds of pane that have been turned off, by `PaneRecord.Kind`'s raw value — as
+    /// text, because this target is below the one that knows the kinds. A pane that is off
+    /// is offered nowhere a pane is chosen; none are off out of the box.
+    public static var disabledPanes: Set<String> {
+        get {
+            Set(string("disabledPanes", default: "").split(separator: ",").map(String.init))
+        }
+        set {
+            // Sorted, so the same set is the same text and an unchanged set is no write.
+            setString("disabledPanes", newValue.sorted().joined(separator: ","),
+                      current: disabledPanes.sorted().joined(separator: ","))
+        }
+    }
+
+    public static func setPane(_ kind: String, enabled: Bool) {
+        var disabled = disabledPanes
+        if enabled { disabled.remove(kind) } else { disabled.insert(kind) }
+        disabledPanes = disabled
+    }
+
     /// Seconds between refreshes. Each tile shells out to a real command, so these are the
     /// difference between a live readout and a laptop that never idles.
     public static var portsInterval: CGFloat {

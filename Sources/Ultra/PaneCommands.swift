@@ -137,7 +137,7 @@ enum PaneCommands {
         }
 
     /// Pane footers always there, or only on the pane in use — focused, or under the
-    /// pointer (`Preferences.footersOnDemand`, Settings ▸ Tiles). View ▸ Footers on
+    /// pointer (`Preferences.footersOnDemand`, Settings ▸ Panes). View ▸ Footers on
     /// Demand, the window's `…` menu, and the palette.
     static let toggleFootersOnDemand = AppCommand(
         id: "view.toggleFootersOnDemand", title: "Toggle Footers on Demand",
@@ -574,6 +574,29 @@ enum PaneCommands {
                    isEnabled: { ShellWorkspace.browserSession(in: $0)?.existingWebView != nil }) {
             ShellWorkspace.browserSession(in: $0)?.showInspector()
         },
+        // ⌃⌘A both ways — start, and Done — because only one of the two is ever enabled,
+        // as ⇧⌘M is shared by a pane's way out to a window and its way back. Picking an
+        // element has a key path too, in the page: the arrows walk the tree and ↩ picks.
+        AppCommand(id: "browser.annotate", title: "Annotate Page",
+                   symbol: "pointer.arrow.ipad", menuPath: ["Pane", "Browser"],
+                   binding: KeyBinding("a", [.command, .control]),
+                   keywords: ["Comment on Page", "Pick Element", "Mark Up Page"],
+                   isEnabled: { ShellWorkspace.browserSession(in: $0).map { $0.canAnnotate && !$0.isAnnotating } ?? false }) { store in
+            ShellWorkspace.withBrowserTabs(in: store) { $0.selected.startAnnotating() }
+        },
+        AppCommand(id: "browser.sendAnnotations", title: "Send Annotations to Shell",
+                   symbol: "checkmark.circle.fill", menuPath: ["Pane", "Browser"],
+                   binding: KeyBinding("a", [.command, .control]),
+                   keywords: ["Done Annotating", "Send Comments to Agent"],
+                   isEnabled: { ShellWorkspace.browserSession(in: $0)?.isAnnotating ?? false }) {
+            ShellWorkspace.browserSession(in: $0)?.finishAnnotating()
+        },
+        AppCommand(id: "browser.discardAnnotations", title: "Discard Annotations",
+                   symbol: "xmark.circle", menuPath: ["Pane", "Browser"],
+                   keywords: ["Cancel Annotating", "Stop Annotating"],
+                   isEnabled: { ShellWorkspace.browserSession(in: $0)?.isAnnotating ?? false }) {
+            ShellWorkspace.browserSession(in: $0)?.discardAnnotations()
+        },
         // No chord: Safari's ⌥⌘E is the Files pane here, and emptying caches is rare enough
         // for the menu and the palette.
         AppCommand(id: "browser.emptyCaches", title: "Empty Caches",
@@ -909,7 +932,7 @@ enum PaneCommands {
     /// Shell and Agent show the key their menu item carries, as every other row does.
     /// The project's agents by name are `agentPanes(in:)`.
     static let paneKinds: [AppCommand] =
-        PaneKind.offered.map { entry in
+        PaneKind.available.map { entry in
             let isShell = entry.kind == .shell
             let binding: KeyBinding? = switch entry.kind {
             case .shell: KeyBinding("t", [.command, .option])
@@ -925,6 +948,9 @@ enum PaneCommands {
                        keywords: ["New \(entry.title) Pane", "Open \(entry.title) Pane"]
                            + (isShell ? ["Add Terminal Pane", "New Terminal Pane", "Open Terminal Pane"] : []),
                        isEnabled: { store in
+                           // Off in Settings ▸ Panes: the menu and the palette leave it
+                           // out; a key bound to it does nothing.
+                           guard entry.isEnabled else { return false }
                            // With no agent set up, Agent opens the project's Customize
                            // sheet where one is added (`ShellWorkspace.offerAgents`) —
                            // so it is not dimmed in a project for want of one.
@@ -935,7 +961,7 @@ enum PaneCommands {
                 ShellWorkspace.openTile(entry.kind, in: store)
             }
         }
-        + PaneKind.offered.map { entry in
+        + PaneKind.available.map { entry in
             AppCommand(id: "pane.change.\(entry.kind.rawValue)",
                        title: "Change Pane to \(entry.title)",
                        symbol: entry.symbol,
@@ -944,7 +970,7 @@ enum PaneCommands {
                        isEnabled: { store in
                            // Not on the Agents overview: a pane is converted at home,
                            // where the factories that build the replacement live.
-                           !store.isFixedArrangement
+                           entry.isEnabled && !store.isFixedArrangement
                                && store.surfaces.records[store.tree.focused]?.kind != entry.kind
                        }) { store in
                 ShellWorkspace.convert(store.tree.focused, to: entry.kind, in: store)
@@ -1238,6 +1264,14 @@ struct PaneMenuCommands: Commands {
     /// The focused TAB's store. Captured per-event rather than at launch, because with tabs
     /// there is no single store the Pane menu could belong to.
     @FocusedValue(\.layoutStore) private var store
+    /// Read where the kinds of pane are listed, so the list follows Settings ▸ Panes.
+    @State private var prefs = PreferencesModel.shared
+
+    /// The kinds on offer now.
+    private var offeredKinds: [PaneKind] {
+        _ = prefs.revision
+        return PaneKind.offered
+    }
 
     private func item(_ command: AppCommand) -> some View {
         Button(command.title) { if let store { command.run(store) } }
@@ -1299,7 +1333,7 @@ struct PaneMenuCommands: Commands {
 
                 // Every tile kind, from one list — a new kind must not need three separate
                 // edits to become openable.
-                ForEach(PaneKind.offered.filter { !$0.isShell }) { entry in
+                ForEach(offeredKinds.filter { !$0.isShell }) { entry in
                     Button(entry.title) {
                         guard let store else { return }
                         ShellWorkspace.openTile(entry.kind, in: store)
@@ -1316,7 +1350,7 @@ struct PaneMenuCommands: Commands {
             // Pane: the agents by name are for a project with more than one — "Agent"
             // alone would take the default.
             Menu("Change Pane To") {
-                ForEach(PaneKind.offered.filter { $0.kind != .agent }) { entry in
+                ForEach(offeredKinds.filter { $0.kind != .agent }) { entry in
                     Button(entry.title) {
                         guard let store else { return }
                         ShellWorkspace.convert(store.tree.focused, to: entry.kind, in: store)

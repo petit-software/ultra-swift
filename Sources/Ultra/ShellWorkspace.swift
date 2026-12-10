@@ -1023,10 +1023,37 @@ struct PaneKind: Identifiable, Sendable {
         PaneKind(kind: .simulator, title: "Simulator", symbol: "iphone"),
     ]
 
-    /// Every kind this build offers: the Simulator only while `TileFactory.offersSimulator`.
-    static var offered: [PaneKind] {
+    /// Every kind this build has: the Simulator only while `TileFactory.offersSimulator`.
+    /// What the command registry is built from — it is a constant, made once.
+    static var available: [PaneKind] {
         let simulator = TileFactory.offersSimulator
         return all.filter { $0.kind != .simulator || simulator }
+    }
+
+    /// The kinds to offer wherever a pane is chosen: those this build has, less the ones
+    /// turned off in Settings ▸ Panes. Read each time, because that list changes.
+    static var offered: [PaneKind] { available.filter(\.isEnabled) }
+
+    /// Whether Settings can turn it off. Not the shell and not an agent: they are the
+    /// terminal, and a terminal with no terminal has nothing left to turn it back on in.
+    var canBeDisabled: Bool { !isShell }
+
+    /// Off in Settings ▸ Panes. A pane of the kind that is already open stays open, and
+    /// a file or a link that needs one still gets one: off is "do not offer it", not
+    /// "refuse to show it".
+    var isEnabled: Bool {
+        !canBeDisabled || !Preferences.disabledPanes.contains(kind.rawValue)
+    }
+
+    /// Whether a command of the registry is for a kind that is off: "Add Ports Pane",
+    /// "Change Pane to Ports". The palette leaves those out rather than dimming them —
+    /// a kind turned off is one its owner asked not to be shown.
+    static func isForDisabledKind(_ commandID: String) -> Bool {
+        for prefix in ["pane.new.", "pane.change."] where commandID.hasPrefix(prefix) {
+            let raw = String(commandID.dropFirst(prefix.count))
+            return available.contains { $0.kind.rawValue == raw && !$0.isEnabled }
+        }
+        return false
     }
 
     /// Handed to the canvas so a pane's own icon can offer the list.

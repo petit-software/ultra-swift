@@ -66,6 +66,10 @@ enum SettingsSearch {
         .init(pane: .terminal, section: "Rendering", title: "Draw terminals on the GPU",
               keywords: ["metal", "performance", "renderer"]),
 
+        .init(pane: .tiles, section: "Kinds of pane", title: "Kinds of pane",
+              keywords: ["enable pane", "disable pane", "hide pane", "turn off", "tiles",
+                         "file tree", "editor", "todo", "git", "ports", "resources",
+                         "context", "chat", "browser"]),
         .init(pane: .tiles, section: "File tree", title: "Show dotfiles",
               keywords: ["hidden files"]),
         .init(pane: .tiles, section: "Editor", title: "Open Markdown as a page",

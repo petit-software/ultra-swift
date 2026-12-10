@@ -49,6 +49,25 @@ public final class BrowserSession: Identifiable {
     /// whoever holds the pane's tabs; without it the page loads here instead.
     @ObservationIgnored public var openInNewTab: ((URL) -> Void)?
 
+    /// Whether the page is being annotated: elements picked and commented on, to be sent
+    /// to the shell together. See `BrowserAnnotations`.
+    public internal(set) var isAnnotating = false
+    /// The comments made so far, in the order their markers are numbered.
+    public internal(set) var annotations: [BrowserAnnotation] = []
+    /// The element that has been picked and is waiting for its comment.
+    public internal(set) var pendingPick: BrowserPick?
+    @ObservationIgnored var nextAnnotationID = 0
+    @ObservationIgnored var annotationPointerOverChrome = false
+    /// Type text at the shell's prompt. Set by whoever holds the pane's tabs.
+    @ObservationIgnored public var sendToShell: ((String) -> Void)?
+    /// Where a screenshot of the annotated page goes — the project's `.ultra/` folder.
+    @ObservationIgnored public var screenshotFolder: (() -> URL?)?
+    /// Put text on the clipboard. The general pasteboard, unless a test says otherwise.
+    @ObservationIgnored var copyToClipboard: (String) -> Void = { text in
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
     @ObservationIgnored private var madeWebView: WKWebView?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var delegate: Delegate?
@@ -67,6 +86,9 @@ public final class BrowserSession: Identifiable {
         configuration.websiteDataStore = .default()
         // What makes Web Inspector open in this app — see `isInspectable`, below.
         configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        // Where an annotated page reports the element that was picked.
+        configuration.userContentController.add(BrowserAnnotationReceiver(session: self),
+                                                name: BrowserAnnotations.handlerName)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
         view.allowsMagnification = true
@@ -217,6 +239,9 @@ public final class BrowserSession: Identifiable {
     /// was holding, rather than waiting for the web view to be deallocated.
     public func close() {
         observations = []
+        isAnnotating = false
+        annotations = []
+        pendingPick = nil
         madeWebView?.stopLoading()
         madeWebView?.navigationDelegate = nil
         madeWebView?.uiDelegate = nil
@@ -385,6 +410,11 @@ public final class BrowserSession: Identifiable {
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             session?.noteCommit()
+        }
+
+        /// A page that arrived while the pane was being annotated is annotated too.
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            session?.installAnnotationOverlay()
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!,

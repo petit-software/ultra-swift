@@ -40,7 +40,21 @@
 ## Browser: Web Inspector opens
 
 - [x] The footer's button, ⌥⌘I and right-click ▸ Inspect Element open Web Inspector: the web view's configuration turns on `developerExtrasEnabled`, which `isInspectable` alone does not (`BrowserSession.webView`)
+- [x] A docked Web Inspector no longer makes the pane blink: the web view sits in a container of its own, so the inspector docks beside it there instead of fighting SwiftUI for the page's frame (`BrowserWebContainer`)
 
+
+## Browser: annotate a page and send it to the agent
+
+- [x] The footer’s cursor button, Pane ▸ Browser ▸ Annotate Page (⌃⌘A) and the palette start annotating: the element under the pointer is outlined, a click — or the arrows and ↩ — picks it, and a comment is typed beside it (`BrowserAnnotations`)
+- [x] Each comment leaves a numbered marker on its element; picking a marked element edits or removes its comment
+- [x] Done — where the cursor button was, and ⌃⌘A again — types the page, each element's selector and text, the comments and a screenshot's path at the shell's prompt, unsubmitted; Discard Annotations drops them
+- [x] The annotate button is `pointer.arrow.ipad` at the footer's trailing end, where the address was; Done is `checkmark.circle.fill`; over the footer and the comment card the pointer is the arrow, not the crosshair
+- [x] Done also puts what it sends on the clipboard (`BrowserSession.deliver`)
+
+## Settings ▸ Panes
+
+- [x] The Tiles tab of Settings is called Panes
+- [x] Settings ▸ Panes ▸ Kinds of pane: each kind but Shell and Agent can be turned off, and is then not offered in Pane ▸ New Pane, Change Pane To, a pane's own menu or the palette; open panes of the kind stay (`Preferences.disabledPanes`)
 
 ## Pane footers on demand
 
