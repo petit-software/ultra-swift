@@ -50,6 +50,11 @@
 - [x] Done — where the cursor button was, and ⌃⌘A again — types the page, each element's selector and text, the comments and a screenshot's path at the shell's prompt, unsubmitted; Discard Annotations drops them
 - [x] The annotate button is `pointer.arrow.ipad` at the footer's trailing end, where the address was; Done is `checkmark.circle.fill`; over the footer and the comment card the pointer is the arrow, not the crosshair
 - [x] Done also puts what it sends on the clipboard (`BrowserSession.deliver`)
+- [ ] Source hints: each annotation carries the component's name and its source file and line when the page is a dev build — React, Vue, Svelte — so the agent goes to the file instead of searching for the selector
+- [ ] Choose where it goes: a menu on the checkmark listing the project's agent panes, with an option to submit straight away
+- [ ] Computed styles with each comment — font size, colour, spacing, size — so "make this smaller" has a starting number
+- [ ] Region annotations: drag a rectangle to comment on an area, or the gap between elements
+- [ ] Markers survive a reload: elements are found again by selector after the dev server reloads the page
 
 ## Settings ▸ Panes
 
