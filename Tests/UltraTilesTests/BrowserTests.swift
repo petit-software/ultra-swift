@@ -216,12 +216,53 @@ struct BrowserTabsTests {
         #expect(tabs.sessions.allSatisfy { !$0.isDark })
     }
 
-    @Test("a link that asks for a window of its own opens a tab")
-    func linkOpensTab() {
-        let tabs = BrowserTabs(urls: [server])
-        tabs.selected.openInNewTab?(docs)
+    /// What "Sign in with Google" does, with real web views: a window that tells the page
+    /// that opened it how it went, and closes.
+    @Test("a window a page opens is a tab that can answer its opener, and goes when it closes itself",
+          .timeLimit(.minutes(1)))
+    func popupAnswersOpener() async throws {
+        let tabs = BrowserTabs(urls: [nil, nil, nil])
+        let ids = tabs.sessions.map(\.id)
+        let opener = tabs.sessions[0]
+        opener.showHTML("""
+            <title>waiting</title><script>
+            addEventListener('message', e => { document.title = e.data });
+            window.popup = window.open('');
+            </script>
+            """)
+        while tabs.sessions.count < 4 { try await Task.sleep(for: .milliseconds(20)) }
+        let popup = tabs.selected
+        #expect(popup.openerID == opener.id)
+        // A page, not the pane's empty state.
+        #expect(popup.requestedURL != nil)
+        // Each has a controller of its own, so annotations are reported to the right tab.
+        #expect(popup.webView.configuration.userContentController
+                !== opener.webView.configuration.userContentController)
+
+        _ = try await popup.webView.evaluateJavaScript(
+            "opener.postMessage('signed in', '*'); setTimeout(() => window.close(), 50); 0")
+        while tabs.sessions.count > 3 || opener.title != "signed in" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        // Back to the page that asked, not to the tab beside the window.
+        #expect(tabs.sessions.map(\.id) == ids)
+        #expect(tabs.selectedID == opener.id)
+        tabs.closeAll()
+    }
+
+    @Test("a page cannot close a tab the user opened")
+    func pageCannotCloseUsersTab() {
+        let tabs = BrowserTabs(urls: [server, docs])
+        tabs.sessions[1].closeWindow?()
         #expect(tabs.sessions.count == 2)
-        #expect(tabs.selected.requestedURL == docs)
+    }
+
+    @Test("a page sees Safari's user agent, not an embedded web view's")
+    func userAgent() async throws {
+        let session = BrowserSession()
+        let agent = try await session.webView.evaluateJavaScript("navigator.userAgent") as? String
+        #expect(agent?.contains(/\ Version\/\d+\.0 Safari\/605\.1\.15$/) == true)
+        session.close()
     }
 
     @Test("one tab saves no state; several save their pages, in order, and which is showing")

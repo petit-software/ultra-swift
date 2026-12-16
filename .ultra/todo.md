@@ -88,6 +88,15 @@
 - [x] New Tab's plus is at the end of the address belt, after the last tab, and no longer in the footer
 - [x] A page loading or reloading fills its address capsule from the leading end, a translucent wash under the address, in place of the line along its foot
 
+## Browser: sign in with Google
+
+- [x] A window a page opens is a tab still tied to that page — `window.opener`, `postMessage` — and one that closes itself brings the page that opened it forward, so a sign-in popup can finish (`BrowserSession.openWindow`)
+- [x] The page sees Safari's user agent rather than an embedded web view's, which Google refuses to sign in (`BrowserSession.userAgentSuffix`)
+
+## No alert sounds from a test run
+
+- [x] `swift test` plays no system alert: every beep goes through one function that is silent in a test process, where an agent running the suite rang out of the speakers (`SystemBeep`)
+
 ## Ask before quitting
 
 - [x] ⌘Q, Quit in the menu bar item and closing the last pane ask "Quit Ultra?" first, naming the agents still working; ↩ quits, ⎋ cancels, and Don't ask again or Settings ▸ General ▸ Quitting turns it off. A logout, a restart and Sparkle's relaunch into an update never ask (`QuitConfirmation`)

@@ -58,11 +58,13 @@ public final class BrowserTabs {
 
     // MARK: - Verbs
 
-    /// Another tab, after the last one. Empty unless a URL is given — a link that asked for
-    /// a window of its own, which is what a tab is here.
+    /// Another tab, after the last one. Empty unless a URL is given.
     @discardableResult
     public func newTab(url: URL? = nil) -> BrowserSession {
-        let session = BrowserSession(url: url, isDark: isDark)
+        add(BrowserSession(url: url, isDark: isDark))
+    }
+
+    private func add(_ session: BrowserSession) -> BrowserSession {
         adopt(session)
         sessions.append(session)
         selectedID = session.id
@@ -83,12 +85,23 @@ public final class BrowserTabs {
         let session = sessions.remove(at: index)
         if selectedID == id { selectedID = sessions[max(0, index - 1)].id }
         session.onChange = nil
-        session.openInNewTab = nil
+        session.openWindow = nil
+        session.closeWindow = nil
         session.close()
         onChange?()
     }
 
     public func closeSelected() { close(selectedID) }
+
+    /// A page closed its own window. Only one that a page opened: a tab the user opened is
+    /// the user's to close. If it was showing, the tab that opened it comes forward — that
+    /// is the page waiting for the sign-in that just finished — wherever it is in the row.
+    private func closeWindow(_ session: BrowserSession) {
+        guard let opener = session.openerID, canClose else { return }
+        let wasShowing = selectedID == session.id
+        if wasShowing, sessions.contains(where: { $0.id == opener }) { selectedID = opener }
+        close(session.id)
+    }
 
     /// Wraps, as the editor's tabs and the window's sessions do.
     public func selectNext() { step(by: 1) }
@@ -105,7 +118,8 @@ public final class BrowserTabs {
         onChange = nil
         for session in sessions {
             session.onChange = nil
-            session.openInNewTab = nil
+            session.openWindow = nil
+            session.closeWindow = nil
             session.close()
         }
     }
@@ -126,7 +140,16 @@ public final class BrowserTabs {
             guard let self, let session else { return }
             self.note(session)
         }
-        session.openInNewTab = { [weak self] url in _ = self?.newTab(url: url) }
+        session.openWindow = { [weak self, id = session.id, isDark = session.isDark]
+            configuration, url in
+            let window = BrowserSession(openedBy: id, configuration: configuration, url: url,
+                                        isDark: self?.isDark ?? isDark)
+            return self?.add(window) ?? window
+        }
+        session.closeWindow = { [weak self, weak session] in
+            guard let self, let session else { return }
+            self.closeWindow(session)
+        }
         session.sendToShell = { [weak self] text in self?.sendToShell?(text) }
         session.screenshotFolder = { [weak self] in self?.screenshotFolder }
     }

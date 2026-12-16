@@ -601,7 +601,7 @@ public final class ShellTerminalView: TerminalView, @preconcurrency TerminalView
             // A path that is not there — any more, or relative to somewhere other than the
             // shell's directory. Silence would read as a missed click.
             let scheme = URL(string: link)?.scheme?.lowercased()
-            if scheme == nil || scheme == "file" { NSSound.beep() }
+            if scheme == nil || scheme == "file" { SystemBeep.play() }
             return
         }
         if let action = TerminalLinkMenu.clickAction(for: target,

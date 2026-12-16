@@ -455,7 +455,7 @@ final class ContextHostingView: NSHostingView<ContextTile> {
             panel.orderOut(nil)
             return
         }
-        guard !model.previewableItems.isEmpty else { NSSound.beep(); return }
+        guard !model.previewableItems.isEmpty else { SystemBeep.play(); return }
         if model.selectedItem.map(\.isMissing) ?? true {
             model.select(model.previewableItems.first)
         }
@@ -476,7 +476,7 @@ final class ContextHostingView: NSHostingView<ContextTile> {
     }
 
     private func sendSelection() {
-        guard let item = model.selectedItem, !item.isMissing else { NSSound.beep(); return }
+        guard let item = model.selectedItem, !item.isMissing else { SystemBeep.play(); return }
         context.injectIntoShell(ContextModel.reference(for: item, relativeTo: context.root))
     }
 

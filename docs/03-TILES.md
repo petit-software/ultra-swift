@@ -523,6 +523,11 @@ link worth keeping open.
   Tab are ⌃⌘] and ⌃⌘[; Close Browser Tab is the showing tab's X and the palette,
   with no chord of its own — ⌘W closes the pane. The last tab cannot be closed.
   `target="_blank"` and `window.open` open a tab.
+- A tab a page opened is a real window to that page: its web view is made from the
+  configuration WebKit hands over, so `window.opener` and `postMessage` work between the two,
+  and `window.close()` closes the tab and brings its opener forward. "Sign in with Google" is
+  exactly that. The user agent ends as Safari's does (`BrowserSession.userAgentSuffix`),
+  because Google refuses a sign-in from what looks like a web view embedded in an app.
 - The record keeps the showing tab's URL in `command`, its page title as the pane's title
   and its host as the subtitle, so a restored workspace reopens the page. The other tabs,
   their order and which was showing ride in `tileState` (`BrowserPaneState`), and only when

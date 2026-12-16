@@ -69,7 +69,7 @@ public final class LayoutStore {
     /// The old surface is released — which is what stops a converted shell's PTY — and the
     /// next layout pass builds the replacement through the same factory chain as a new pane.
     public func replaceContent(of paneID: PaneID) {
-        guard !isFixedArrangement else { NSSound.beep(); return }
+        guard !isFixedArrangement else { SystemBeep.play(); return }
         surfaces.release(paneID)
         surfaceRevision += 1
     }
@@ -290,7 +290,7 @@ public final class LayoutStore {
         let source = paneID ?? tree.focused
         guard !isFixedArrangement,
               canSplit(tree, pane: source, edge: edge, in: canvasBounds, metrics: metrics) else {
-            NSSound.beep()
+            SystemBeep.play()
             return false
         }
         let newPane = PaneID()
@@ -301,10 +301,10 @@ public final class LayoutStore {
     public func closeFocused() { close(tree.focused) }
 
     public func close(_ paneID: PaneID) {
-        guard tree.paneCount > 1 else { NSSound.beep(); return }
+        guard tree.paneCount > 1 else { SystemBeep.play(); return }
         // A visitor that is the last pane of its own canvas: closing it here would empty
         // that canvas, so it is closed from home or not at all.
-        guard !surfaces.lockedOpen.contains(paneID) else { NSSound.beep(); return }
+        guard !surfaces.lockedOpen.contains(paneID) else { SystemBeep.play(); return }
         navigation.forget(paneID)
         // Panes vanishing without the user asking is the worst failure this app can have,
         // so closes record where they came from. `ULTRA_TRACE=1 swift run Ultra`.
@@ -398,7 +398,7 @@ public final class LayoutStore {
         let frames = layoutResult.frames
         guard let target = focusTarget(from: tree.focused, direction: direction,
                                        frames: frames, memory: navigation) else {
-            NSSound.beep()
+            SystemBeep.play()
             return
         }
         navigation.record(from: tree.focused, to: target, edge: direction)
@@ -411,7 +411,7 @@ public final class LayoutStore {
     public func swapFocused(_ direction: Edge) {
         guard let target = focusTarget(from: tree.focused, direction: direction,
                                        frames: layoutResult.frames, memory: navigation) else {
-            NSSound.beep()
+            SystemBeep.play()
             return
         }
         swap(tree.focused, target)
@@ -419,7 +419,7 @@ public final class LayoutStore {
 
     public func focusPane(atVisualIndex index: Int) {
         let order = layoutResult.visualOrder
-        guard order.indices.contains(index) else { NSSound.beep(); return }
+        guard order.indices.contains(index) else { SystemBeep.play(); return }
         focus(order[index])
     }
 
@@ -428,7 +428,7 @@ public final class LayoutStore {
     /// divider the pane sits on.
     public func resizeFocused(_ edge: Edge, by points: CGFloat) {
         guard let divider = tree.nearestDivider(to: tree.focused, edge: edge, in: layoutResult) else {
-            NSSound.beep()
+            SystemBeep.play()
             return
         }
         let delta = (edge == .right || edge == .bottom) ? points : -points
@@ -454,7 +454,7 @@ public final class LayoutStore {
     /// pane on screen, and keystrokes going to one that is hidden is a lost caret.
     public func toggleZoom(_ paneID: PaneID? = nil) {
         let pane = paneID ?? tree.focused
-        guard tree.paneCount > 1, tree.contains(pane) else { NSSound.beep(); return }
+        guard tree.paneCount > 1, tree.contains(pane) else { SystemBeep.play(); return }
         focus(pane)
         apply("Zoom Pane") { $0.toggleZoom(pane); return true }
     }
@@ -642,7 +642,7 @@ extension LayoutStore {
     @discardableResult
     public func moveToNewWindow(_ paneID: PaneID? = nil) -> LayoutStore? {
         let paneID = paneID ?? tree.focused
-        guard canMoveToNewWindow(paneID) else { NSSound.beep(); return nil }
+        guard canMoveToNewWindow(paneID) else { SystemBeep.play(); return nil }
         let previous = tree
         trace("MOVE TO WINDOW \(paneID.uuidString.prefix(8))")
         guard let window = sendToNewWindow([paneID]) else { return nil }
@@ -658,7 +658,7 @@ extension LayoutStore {
     /// has focus there. The window closes when it has nothing left.
     public func moveBackToMainWindow(_ paneID: PaneID? = nil) {
         let paneID = paneID ?? tree.focused
-        guard let owner, tree.contains(paneID) else { NSSound.beep(); return }
+        guard let owner, tree.contains(paneID) else { SystemBeep.play(); return }
         owner.takeBack([paneID], from: self)
     }
 
@@ -900,7 +900,7 @@ extension LayoutStore {
         // In the order they were floated, not front to back: activating one brings it to
         // the front, and a round that reshuffled as it went would skip some.
         let canvases = [session] + session.floats.sorted { $0.floatOrdinal < $1.floatOrdinal }
-        guard canvases.count > 1 else { NSSound.beep(); return }
+        guard canvases.count > 1 else { SystemBeep.play(); return }
         let current = canvases.firstIndex { $0 === session.activeCanvas } ?? 0
         if current + 1 < canvases.count {
             canvases[current + 1].activateCanvas()
@@ -917,7 +917,7 @@ extension LayoutStore {
     @discardableResult
     public func floatPane(_ paneID: PaneID? = nil) -> LayoutStore? {
         let paneID = paneID ?? tree.focused
-        guard canFloat(paneID) else { NSSound.beep(); return nil }
+        guard canFloat(paneID) else { SystemBeep.play(); return nil }
         let previous = tree
         trace("FLOAT \(paneID.uuidString.prefix(8))")
         guard let float = sendToNewWindow([paneID], floating: true) else { return nil }
@@ -932,7 +932,7 @@ extension LayoutStore {
 
     /// Put a floating pane back in the tiling, beside the pane focused there.
     public func dockPane(_ paneID: PaneID? = nil) {
-        guard isFloating else { NSSound.beep(); return }
+        guard isFloating else { SystemBeep.play(); return }
         moveBackToMainWindow(paneID)
     }
 

@@ -485,7 +485,7 @@ enum ShellWorkspace {
             return
         default: break
         }
-        guard let edge = newPaneEdge(in: store) else { NSSound.beep(); return }
+        guard let edge = newPaneEdge(in: store) else { SystemBeep.play(); return }
         stageTile(kind, for: store)
         if !store.split(edge: edge) { stageTile(nil, for: store) }
     }
@@ -516,7 +516,7 @@ enum ShellWorkspace {
             store.focus(target)
             return true
         }
-        guard let edge = newPaneEdge(in: store) else { NSSound.beep(); return false }
+        guard let edge = newPaneEdge(in: store) else { SystemBeep.play(); return false }
         Registry.tiles[store.workspaceID]?.stage(open: request)
         stageTile(.editor, for: store)
         if !store.split(edge: edge) {
@@ -558,7 +558,7 @@ enum ShellWorkspace {
             store.focus(target)
             return true
         }
-        guard let edge = newPaneEdge(in: store) else { NSSound.beep(); return false }
+        guard let edge = newPaneEdge(in: store) else { SystemBeep.play(); return false }
         Registry.tiles[store.workspaceID]?.stage(browse: url)
         stageTile(.browser, for: store)
         if !store.split(edge: edge) {
@@ -698,7 +698,7 @@ enum ShellWorkspace {
             store.focus(target)
             return await session.show(device, launching: app)
         }
-        guard let edge = newPaneEdge(in: store) else { NSSound.beep(); return "no room for another pane" }
+        guard let edge = newPaneEdge(in: store) else { SystemBeep.play(); return "no room for another pane" }
         Registry.tiles[store.workspaceID]?.stage(simulator: device.udid)
         stageTile(.simulator, for: store)
         if !store.split(edge: edge) {
@@ -773,7 +773,7 @@ enum ShellWorkspace {
 
     /// Open a new shell pane, optionally running an agent.
     static func openShell(agent: AgentDefinition? = nil, in store: LayoutStore) {
-        guard let edge = newPaneEdge(in: store) else { NSSound.beep(); return }
+        guard let edge = newPaneEdge(in: store) else { SystemBeep.play(); return }
         stageAgent(agent, for: store)
         if !store.split(edge: edge) { stageAgent(nil, for: store) }
     }
@@ -967,7 +967,7 @@ enum ShellWorkspace {
     static func offerAgents(in store: LayoutStore) {
         let session = store.session
         guard session.workspaceDirectory != nil,
-              let list = SessionList.holding(session) else { NSSound.beep(); return }
+              let list = SessionList.holding(session) else { SystemBeep.play(); return }
         list.select(session.workspaceID)
         list.ui?.customizingSessionID = session.workspaceID
     }

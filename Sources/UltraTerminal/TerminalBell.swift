@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UltraDesign
 
 /// Rings the system alert for `BEL`, at most once every `minimumInterval`.
 ///
@@ -33,7 +34,7 @@ public enum TerminalBell {
     /// does not jump when the machine syncs its time or crosses a DST boundary.
     static var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     /// Injectable so tests never actually make a noise.
-    static var play: () -> Void = { NSSound.beep() }
+    static var play: () -> Void = { SystemBeep.play() }
 
     private static var lastRang: TimeInterval?
 

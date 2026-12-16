@@ -232,7 +232,7 @@ struct CommandPalette: View {
     }
 
     private func run(_ command: AppCommand) {
-        guard command.isEnabled(store) else { NSSound.beep(); return }
+        guard command.isEnabled(store) else { SystemBeep.play(); return }
         isPresented = false
         command.run(store)
     }

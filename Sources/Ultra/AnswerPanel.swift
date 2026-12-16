@@ -104,7 +104,7 @@ final class AnswerPanel {
         store.surfaces.onRelease = { [weak self] paneID in self?.store.visitorClosed(paneID) }
         store.onVisitorLeft = { [weak self] paneID in self?.visitorLeft(paneID) }
         store.setPaneKinds({ [] }) { _, _ in }
-        store.surfaces.actions.split = { _, _ in NSSound.beep() }
+        store.surfaces.actions.split = { _, _ in SystemBeep.play() }
         let placeholder = placeholder
         let named = store.surfaces.onBuild
         store.surfaces.onBuild = { [weak self] paneID in
@@ -312,7 +312,7 @@ final class AnswerPanel {
         let list = lists.first { $0.window?.isMainWindow == true }
             ?? lists.first { $0.window?.isVisible == true } ?? lists.first
         let panes = (list?.selected?.tree.paneIDs ?? []).filter { shell(for: $0) != nil }
-        guard !panes.isEmpty else { NSSound.beep(); return }
+        guard !panes.isEmpty else { SystemBeep.play(); return }
         preview = Array(panes.prefix(3))
         previewBegan = Date()
         isPinned = true

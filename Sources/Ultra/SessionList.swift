@@ -196,7 +196,7 @@ final class SessionList {
     func moveToNewWindow(_ id: UUID, at point: CGPoint? = nil) {
         guard canMoveToNewWindow(id),
               let index = sessions.firstIndex(where: { $0.workspaceID == id }) else {
-            NSSound.beep()
+            SystemBeep.play()
             return
         }
         let size = window?.frame.size ?? CGSize(width: 1200, height: 780)
@@ -292,7 +292,7 @@ final class SessionList {
     /// own, and those windows close. Nothing stops: a session is moved, not reopened.
     /// The session on screen here stays on screen.
     func mergeAllWindows() {
-        guard canMergeWindows else { NSSound.beep(); return }
+        guard canMergeWindows else { SystemBeep.play(); return }
         for store in Self.lists.allObjects.flatMap(\.sessions) {
             // Windows only: a pane floating over its canvas is in this window already.
             for paneWindow in store.paneWindows where !paneWindow.isFloating {
@@ -607,14 +607,14 @@ final class SessionList {
 
     /// Ask before closing: the window puts up its "Close this session?" for this one.
     func askToClose(_ id: UUID) {
-        guard canCloseSelected else { NSSound.beep(); return }
+        guard canCloseSelected else { SystemBeep.play(); return }
         ui?.closingSessionID = id
     }
 
     func close(_ id: UUID) {
         guard sessions.count > 1,
               let index = sessions.firstIndex(where: { $0.workspaceID == id }) else {
-            NSSound.beep()
+            SystemBeep.play()
             return
         }
         let store = sessions.remove(at: index)

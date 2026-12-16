@@ -99,7 +99,7 @@ final class AgentsOverview {
         // No kind menu: converting a pane belongs to its home canvas, where the factories
         // that would build the replacement live.
         store.setPaneKinds({ [] }) { _, _ in }
-        store.surfaces.actions.split = { _, _ in NSSound.beep() }
+        store.surfaces.actions.split = { _, _ in SystemBeep.play() }
         // The empty state is a note on the canvas, not a pane: no header, no ring.
         let named = store.surfaces.onBuild
         store.surfaces.onBuild = { [weak self] paneID in
@@ -277,7 +277,7 @@ final class AgentsOverview {
         // A session restored into the sidebar and never shown has no bounds to judge a
         // split by. The overview's will do until its own canvas is laid out.
         session.assumeCanvasBounds(store.canvasBounds)
-        guard ShellWorkspace.canOpenNewPane(in: session) else { NSSound.beep(); return }
+        guard ShellWorkspace.canOpenNewPane(in: session) else { SystemBeep.play(); return }
         ShellWorkspace.openShell(agent: agent, in: session)
         let paneID = session.tree.focused
         guard session.send(paneID, toVisit: store) else { return }
@@ -367,7 +367,7 @@ final class AgentsOverview {
 
     /// ⌥⌘0: the pane that has waited longest, wherever it is.
     func openWaiting() {
-        guard let first = waiting.first else { NSSound.beep(); return }
+        guard let first = waiting.first else { SystemBeep.play(); return }
         reveal(first.paneID, in: first.session.workspaceID)
     }
 

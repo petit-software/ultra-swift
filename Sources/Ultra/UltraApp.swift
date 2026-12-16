@@ -618,7 +618,7 @@ struct WorkspaceCommands: Commands {
                         ShellWorkspace.openEditor(on: try ProjectInstructions.install(in: directory),
                                                   in: store)
                     } catch {
-                        NSSound.beep()
+                        SystemBeep.play()
                     }
                 }
                 .keyboardShortcut("a", modifiers: [.control, .command])
@@ -838,7 +838,7 @@ struct WorkspaceCommands: Commands {
             let manager = UndoRouting.current(for: store)
             Button(manager?.undoMenuItemTitle ?? "Undo") {
                 guard let manager = UndoRouting.current(for: store), manager.canUndo else {
-                    NSSound.beep(); return
+                    SystemBeep.play(); return
                 }
                 manager.undo()
             }
@@ -846,7 +846,7 @@ struct WorkspaceCommands: Commands {
             .disabled(store == nil)
             Button(manager?.redoMenuItemTitle ?? "Redo") {
                 guard let manager = UndoRouting.current(for: store), manager.canRedo else {
-                    NSSound.beep(); return
+                    SystemBeep.play(); return
                 }
                 manager.redo()
             }

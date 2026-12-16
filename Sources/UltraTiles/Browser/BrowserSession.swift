@@ -45,9 +45,14 @@ public final class BrowserSession: Identifiable {
 
     /// The page or its title changed: the pane's header and its saved record follow.
     @ObservationIgnored public var onChange: ((URL?, String?) -> Void)?
-    /// A link asked for a window of its own — `target="_blank"`, `window.open`. Set by
-    /// whoever holds the pane's tabs; without it the page loads here instead.
-    @ObservationIgnored public var openInNewTab: ((URL) -> Void)?
+    /// The page asked for a window of its own — `target="_blank"`, `window.open` — to be
+    /// made from the configuration WebKit gives. Returns the tab it became. Set by whoever
+    /// holds the pane's tabs; without it the page loads here instead.
+    @ObservationIgnored public var openWindow: ((WKWebViewConfiguration, URL?) -> BrowserSession)?
+    /// The page closed itself — `window.close()`, which is how a sign-in window ends.
+    @ObservationIgnored public var closeWindow: (() -> Void)?
+    /// The tab whose page opened this one. Nil for a tab the user opened.
+    @ObservationIgnored public private(set) var openerID: BrowserSession.ID?
 
     /// Whether the page is being annotated: elements picked and commented on, to be sent
     /// to the shell together. See `BrowserAnnotations`.
@@ -77,6 +82,35 @@ public final class BrowserSession: Identifiable {
         self.isDark = isDark
     }
 
+    /// A window another tab's page opened. Its web view is made now, from WebKit's own
+    /// configuration, because that is what ties the two pages together: `window.opener` in
+    /// this one, and the handle `window.open` returned in the other. "Sign in with Google"
+    /// and its like are a window that posts its answer to its opener and closes, so a tab
+    /// that merely loaded the same address signed in and had nobody to tell.
+    ///
+    /// Nothing is loaded here: WebKit loads the page into the web view it is handed.
+    init(openedBy opener: BrowserSession.ID, configuration: WKWebViewConfiguration,
+         url: URL?, isDark: Bool) {
+        // A window opened empty, to be written into or sent somewhere, is still a page.
+        // With no URL the pane would show its "Type an address" state over it.
+        let isEmpty = url?.absoluteString.isEmpty ?? true
+        self.requestedURL = isEmpty ? URL(string: "about:blank") : url
+        self.isDark = isDark
+        self.openerID = opener
+        // WebKit's copy shares the opener's controller, which would report this page's
+        // annotations to the opener, lose its scripts to this tab's, and throw when the
+        // same handler name is added twice.
+        configuration.userContentController = WKUserContentController()
+        _ = makeWebView(configuration)
+    }
+
+    /// What WebKit leaves off a web view's user agent and Safari has: without the
+    /// `Version/… Safari/…` at its end, sites take the pane for a page embedded in an app.
+    /// Google refuses to sign in there, and others serve their unsupported-browser page.
+    /// Safari's version is the system's.
+    static let userAgentSuffix =
+        "Version/\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).0 Safari/605.1.15"
+
     /// The web view, made — and pointed at `requestedURL` — the first time it is asked for.
     public var webView: WKWebView {
         if let madeWebView { return madeWebView }
@@ -84,8 +118,15 @@ public final class BrowserSession: Identifiable {
         // The shared, persistent store: a login to a dev server survives a relaunch, the way
         // it does in a browser. Per-project isolation is a choice to make later, on purpose.
         configuration.websiteDataStore = .default()
+        configuration.applicationNameForUserAgent = Self.userAgentSuffix
         // What makes Web Inspector open in this app — see `isInspectable`, below.
         configuration.preferences.setValue(true, forKey: "developerExtrasEnabled")
+        let view = makeWebView(configuration)
+        if let requestedURL { load(requestedURL, in: view) }
+        return view
+    }
+
+    private func makeWebView(_ configuration: WKWebViewConfiguration) -> WKWebView {
         // Where an annotated page reports the element that was picked.
         configuration.userContentController.add(BrowserAnnotationReceiver(session: self),
                                                 name: BrowserAnnotations.handlerName)
@@ -108,7 +149,6 @@ public final class BrowserSession: Identifiable {
         self.delegate = delegate
         madeWebView = view
         observe(view)
-        if let requestedURL { load(requestedURL, in: view) }
         return view
     }
 
@@ -428,20 +468,23 @@ public final class BrowserSession: Identifiable {
         }
 
         /// `target="_blank"` and `window.open`. A pane has no second window to put the page
-        /// in, so it goes in a new tab — or, for a session nobody gave tabs to, here instead
-        /// of nowhere, which is WebKit's default when this returns nil without loading
-        /// anything.
+        /// in, so it goes in a new tab — whose web view is returned, for WebKit to load the
+        /// page into with its opener known. A session nobody gave tabs to loads it here
+        /// instead of nowhere, which is WebKit's default when this returns nil.
         func webView(_ webView: WKWebView,
                      createWebViewWith configuration: WKWebViewConfiguration,
                      for navigationAction: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? {
             guard navigationAction.targetFrame == nil else { return nil }
-            if let url = navigationAction.request.url, let openInNewTab = session?.openInNewTab {
-                openInNewTab(url)
-            } else {
-                webView.load(navigationAction.request)
+            if let openWindow = session?.openWindow {
+                return openWindow(configuration, navigationAction.request.url).webView
             }
+            webView.load(navigationAction.request)
             return nil
+        }
+
+        func webViewDidClose(_ webView: WKWebView) {
+            session?.closeWindow?()
         }
     }
 }

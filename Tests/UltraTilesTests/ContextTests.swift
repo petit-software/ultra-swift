@@ -336,9 +336,18 @@ struct ContextSelectionTests {
         #expect(model.selectedItem?.name == "a.txt")
         view.keyDown(with: key(ContextHostingView.returnKey))
         #expect(sent == ["@a.txt"], "↩ sends the selected file's @path, not the whole list")
-        // A chord is not the list's: ⌘↓ is left for whoever else wants it.
+        // A chord is not the list's: ⌘↓ is left for whoever else wants it. Here that is
+        // `next` — with nobody after the view, AppKit answers the key with a real beep.
+        let next = KeySink()
+        view.nextResponder = next
         view.keyDown(with: key(ContextHostingView.downKey, modifiers: .command))
         #expect(model.selectedItem?.name == "a.txt")
+        #expect(next.keyCodes == [ContextHostingView.downKey])
+    }
+
+    private final class KeySink: NSResponder {
+        var keyCodes: [UInt16] = []
+        override func keyDown(with event: NSEvent) { keyCodes.append(event.keyCode) }
     }
 
     private func key(_ code: UInt16, modifiers: NSEvent.ModifierFlags = []) -> NSEvent {
