@@ -33,6 +33,7 @@ struct PreferencesTests {
             #expect(Preferences.gitInterval == 3)
             #expect(Preferences.pausePollingWhenOccluded)
             #expect(Preferences.defaultTodoPath == ".ultra/todo.md")
+            #expect(Preferences.confirmsQuit, "quitting stops every shell — it asks first")
             #expect(!Preferences.audibleBell,
                     "an agent rings BEL as a progress signal — the default cannot be audible")
         }

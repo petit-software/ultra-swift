@@ -28,7 +28,9 @@ BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
 
 echo "Building $NAME $VERSION ($BUILD_NUMBER) — release…"
-swift build -c release --product Ultra
+# Native build system: Xcode 27C47 made SwiftPM default to Swift Build, which compiles
+# SwiftTerm's .metal shader and fails without the separately installed Metal toolchain.
+swift build -c release --build-system native --product Ultra
 
 mkdir -p "$APP/Contents/MacOS"
 # Rebuilt from scratch so a renamed or dropped icon cannot linger and be picked up.

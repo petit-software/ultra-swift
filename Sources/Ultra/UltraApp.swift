@@ -424,6 +424,10 @@ final class FileOpening: NSObject, NSApplicationDelegate {
         StockCloseItems.start()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        QuitConfirmation.shouldTerminate() ? .terminateNow : .terminateCancel
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty else { return }

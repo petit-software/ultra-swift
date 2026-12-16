@@ -345,6 +345,17 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Toggle("Ask before quitting",
+                       isOn: prefs.flag({ Preferences.confirmsQuit },
+                                        { Preferences.confirmsQuit = $0 }))
+            } header: {
+                Text("Quitting")
+            } footer: {
+                SettingNote("Quitting stops every shell and the agents in them. A logout, a "
+                            + "restart and installing an update never ask.")
+            }
+
+            Section {
                 Toggle("Show Ultra in the menu bar",
                        isOn: prefs.flag({ Preferences.showsMenuBarIcon },
                                         { Preferences.showsMenuBarIcon = $0 }))

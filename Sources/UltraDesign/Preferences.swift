@@ -138,6 +138,20 @@ public enum Preferences {
         }
     }
 
+    /// Ask before quitting — ⌘Q, Quit in the menu bar item, the last pane closed.
+    ///
+    /// On by default: quitting stops every shell and every agent in them, and ⌘Q sits one
+    /// key from ⌘W, which in Ultra closes a pane many times an hour. A logout, a restart and
+    /// Sparkle's relaunch to install an update never ask.
+    public static var confirmsQuit: Bool {
+        get { store.object(forKey: prefix + "confirmsQuit") as? Bool ?? true }
+        set {
+            guard newValue != confirmsQuit else { return }
+            store.set(newValue, forKey: prefix + "confirmsQuit")
+            post()
+        }
+    }
+
     /// Notify when an agent's turn ends, or an agent exits.
     ///
     /// Off by default, and deliberately so: turning it on is what asks macOS for permission

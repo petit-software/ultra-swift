@@ -18,6 +18,7 @@ final class Updater {
     static let shared = Updater()
 
     private var controller: SPUStandardUpdaterController?
+    private let relaunchWatcher = RelaunchWatcher()
 
     private init() {}
 
@@ -45,7 +46,7 @@ final class Updater {
     func startIfUpdatable() {
         guard Self.isUpdatable, controller == nil else { return }
         controller = SPUStandardUpdaterController(startingUpdater: true,
-                                                  updaterDelegate: nil,
+                                                  updaterDelegate: relaunchWatcher,
                                                   userDriverDelegate: nil)
     }
 
@@ -72,5 +73,13 @@ final class Updater {
             return "This copy has no update feed, so it cannot check for updates."
         }
         return nil
+    }
+}
+
+/// Tells `QuitConfirmation` that the coming quit is Sparkle installing an update the user
+/// already agreed to, so it is not asked about a second time.
+private final class RelaunchWatcher: NSObject, SPUUpdaterDelegate {
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { QuitConfirmation.isRelaunchingForUpdate = true }
     }
 }

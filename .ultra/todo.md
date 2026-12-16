@@ -87,3 +87,7 @@
 - [x] Each tab is an address field on the address line — the showing tab's is the one you type in, the others show their address, come forward on a click, and only the showing tab closes, from the X under the pointer — and the tab strip over it is gone (`BrowserAddressBelt`)
 - [x] New Tab's plus is at the end of the address belt, after the last tab, and no longer in the footer
 - [x] A page loading or reloading fills its address capsule from the leading end, a translucent wash under the address, in place of the line along its foot
+
+## Ask before quitting
+
+- [x] ⌘Q, Quit in the menu bar item and closing the last pane ask "Quit Ultra?" first, naming the agents still working; ↩ quits, ⎋ cancels, and Don't ask again or Settings ▸ General ▸ Quitting turns it off. A logout, a restart and Sparkle's relaunch into an update never ask (`QuitConfirmation`)
