@@ -101,15 +101,22 @@ enum PreferenceBridge {
             if !store.metrics.matchesSettings {
                 store.metrics.applySettings()
             }
-            // Its pane windows' gutters too; their theme follows the store's own.
-            for window in store.paneWindows where !window.metrics.matchesSettings {
-                window.metrics.applySettings()
+            // Its pane windows and floating panes too; their theme follows the store's own.
+            // Repainted whatever changed: a look setting can leave the gutters alone.
+            for window in store.paneWindows {
+                if !window.metrics.matchesSettings { window.metrics.applySettings() }
                 window.surfaces.refreshChrome()
             }
             // A CGColor on a layer, set once: the accent reaches a live pane only if it is
             // pushed. Cheap and idempotent, so it rides along with every write.
             store.surfaces.refreshChrome()
         }
+        // The Agents overview's canvas is no session's, so it is in no registry: the panes
+        // visiting it are repainted where they are.
+        let overview = AgentsOverview.shared.store
+        overview.theme = theme
+        if !overview.metrics.matchesSettings { overview.metrics.applySettings() }
+        overview.surfaces.refreshChrome()
     }
 
     /// Pin — or deliberately unpin — the app's appearance.

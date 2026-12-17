@@ -42,6 +42,7 @@ struct AppearanceTests {
             #expect(Appearance.headerBlurRadius == 14)
             #expect(Appearance.headerTintOpacity == 0)
 
+            #expect(Appearance.material == .glass)
             #expect(Appearance.paneGlass == false)
             #expect(Appearance.frostMaterial == .selection)
             #expect(Appearance.frostSource == .window)
@@ -78,6 +79,25 @@ struct AppearanceTests {
             #expect(Appearance.canvasPaneRadius == 15)
             #expect(Appearance.canvasGutter == 12)
             #expect(Appearance.canvasPadding == 20)
+        }
+    }
+
+    @Test("the plain material covers the window in solid white or black, and keeps the tints")
+    func plainIsOpaque() {
+        clean {
+            Appearance.material = .plain
+            for (name, white) in [(NSAppearance.Name.aqua, 1.0), (.darkAqua, 0.0)] {
+                var tint: NSColor?, pane: NSColor?
+                NSAppearance(named: name)?.performAsCurrentDrawingAppearance {
+                    tint = NSColor(cgColor: Token.Colour.windowTint.cgColor)?.usingColorSpace(.sRGB)
+                    pane = NSColor(cgColor: Token.Colour.plainSurface.cgColor)?.usingColorSpace(.sRGB)
+                }
+                for colour in [tint, pane] {
+                    #expect(colour?.alphaComponent == 1)
+                    #expect(abs((colour?.redComponent ?? -1) - white) < 0.01)
+                }
+            }
+            #expect(Appearance.windowTintDark == 0.8)
         }
     }
 
@@ -174,6 +194,7 @@ struct AppearanceTests {
             Appearance.aurora = false
             Appearance.auroraStrength = 0.9
             Appearance.gridMode = .compact
+            Appearance.material = .plain
 
             // Every key this namespace owns now holds something.
             for name in Appearance.keys {

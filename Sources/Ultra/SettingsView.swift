@@ -264,7 +264,18 @@ private struct AppearanceSettings: View {
                 SettingNote("Follow System changes with the Mac's own appearance.")
             }
             Section {
+                Picker("Material", selection: Binding(
+                    get: { _ = prefs.revision; return Appearance.material },
+                    set: { Appearance.material = $0 })) {
+                    ForEach(Appearance.SurfaceMaterial.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                SettingNote("Plain is one solid colour for the window and its panes: white in "
+                            + "light appearance, black in dark.")
+            }
+            Section {
                 Toggle("Aurora", isOn: prefs.flag({ Appearance.aurora }, { Appearance.aurora = $0 }))
+                    .disabled(Appearance.plain)
                 LabeledContent("Strength") {
                     HStack {
                         Slider(value: prefs.number({ Appearance.auroraStrength },
@@ -277,7 +288,7 @@ private struct AppearanceSettings: View {
                             .frame(width: 46, alignment: .trailing)
                     }
                 }
-                .disabled(!Appearance.aurora)
+                .disabled(!Appearance.aurora || Appearance.plain)
             } footer: {
                 SettingNote("A glow in the project's colour — the one its sidebar row wears — "
                             + "low across the window, under the panes.")

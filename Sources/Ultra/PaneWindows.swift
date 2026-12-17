@@ -147,7 +147,7 @@ private struct PaneWindowContent: View {
     var body: some View {
         CanvasSurface(store: store, topInset: Appearance.canvasPadding)
             .background {
-                if Token.Environment_.reduceTransparency {
+                if Token.Environment_.flattensWindow {
                     Token.Colour.tileBackground
                 } else {
                     WindowSurface()

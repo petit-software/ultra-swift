@@ -75,6 +75,24 @@ public enum Appearance {
         }
     }
 
+    /// What the window and its panes are made of — Material.
+    ///
+    /// GLASS is the app as it was designed: the desktop blurred through the window, and
+    /// each pane a frosted or glass sheet on it. PLAIN is one solid colour for both, white
+    /// in light appearance and black in dark: nothing behind the window shows, and the
+    /// panes are parted by a hairline. One choice rather than a white and a black: the
+    /// text's colour is the appearance's, and black text on black is not a look.
+    public enum SurfaceMaterial: String, CaseIterable, Sendable, Identifiable {
+        case glass, plain
+        public var id: String { rawValue }
+        public var title: String {
+            switch self {
+            case .glass: "Glass"
+            case .plain: "Plain (White or Black)"
+            }
+        }
+    }
+
     /// The material behind the whole window, under the panes and their gutters.
     ///
     /// Only the materials that make sense edge-to-edge behind a window are offered.
@@ -173,6 +191,17 @@ public enum Appearance {
             }
         }
     }
+
+    // MARK: - Material
+
+    /// Material — see `SurfaceMaterial`. In plain every glass, frost and tint value keeps
+    /// what it was set to, and comes back with glass.
+    public static var material: SurfaceMaterial {
+        get { choice("material", default: .glass) }
+        set { setChoice("material", newValue, current: material) }
+    }
+
+    public static var plain: Bool { material == .plain }
 
     // MARK: - Glass
 
@@ -482,6 +511,7 @@ public enum Appearance {
     /// new setting being added without one — a knob that `reset()` cannot reach is a knob
     /// that "Reset to Defaults" quietly lies about.
     public static let keys = [
+        "material",
         "paneGlass", "glassStyle", "glassTint", "glassTintStrength", "mergesPaneGlass",
         "glassMergeSpacing",
         "frostMaterial", "frostSource", "frostAlwaysActive", "frostFocusedTintDark",

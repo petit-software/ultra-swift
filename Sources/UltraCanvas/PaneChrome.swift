@@ -573,7 +573,17 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// ring alone was carrying focus. In light the wash is WHITE: the frost material is a
     /// mid grey on its own, and black over it made every pane a grey slab on a white
     /// frame. White over it is paper, and the focused pane the whitest sheet.
+    ///
+    /// In the plain material (`Appearance.SurfaceMaterial`) there is none of that: the pane
+    /// is the colour the window is, in the pane's own look, so a pinned one is a sheet of
+    /// the other colour.
     private func applyBackdrop() {
+        if isSolid {
+            effectiveAppearance.performAsCurrentDrawingAppearance { [self] in
+                clip.layer?.backgroundColor = Token.Colour.plainSurface.cgColor
+            }
+            return
+        }
         // A pane pinned LIGHT is a sheet of white whatever the material: a browser on a
         // white page, framed by a frosted dark wash, was a white page in a grey frame —
         // which is what the glass branch below says, and the frost branch forgot.
@@ -643,6 +653,14 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// in it.
     private var isBare: Bool { Appearance.compact && !floatsOnGlass }
 
+    /// A pane in the plain material: one solid colour, a floating pane too. A compact cell
+    /// is not one — it has no surface, and the window's behind it is already the colour.
+    private var isSolid: Bool { Appearance.plain && !isBare }
+
+    /// Whether a hairline is drawn round the pane: where nothing else parts it from the
+    /// one beside it. Not round a surface that is not a pane — see `isPlain`.
+    private var wearsHairline: Bool { isBare || (isSolid && !isPlain) }
+
     /// The corners this pane is drawn with.
     private var cornerRadius: CGFloat { isBare ? 0 : Token.Space.paneRadius }
 
@@ -667,7 +685,7 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// does: an inactive window goes flat all at once, panes included. All of it, and the
     /// material, are `Appearance.frost…` settings, applied in `applyAppearance`.
     private func mountSurface() {
-        let wanted: Mount = isBare ? .bare : wantsGlass ? .glass : .frost
+        let wanted: Mount = isBare || isSolid ? .bare : wantsGlass ? .glass : .frost
         glass.isHidden = wanted != .glass
         frost.isHidden = wanted != .frost
         guard wanted != mount else { return }
@@ -697,7 +715,7 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     private func applyAppearance() {
         mountSurface()
         let radius = cornerRadius
-        hairline.isHidden = !isBare
+        hairline.isHidden = !wearsHairline
         hairline.lineWidth = Appearance.compactHairline
         clip.layer?.cornerRadius = radius
         frost.layer?.cornerRadius = radius
@@ -720,6 +738,7 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
         }
         layer?.shadowRadius = Token.Space.paneShadowRadius
         ring.applyMetrics(paneRadius: radius)
+        updateHairline()
         needsLayout = true
     }
 
@@ -756,6 +775,19 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     private func updateHairline() {
         let width = Appearance.compactHairline
         let box = clip.bounds.insetBy(dx: width / 2, dy: width / 2)
+        // Round a pane with corners of its own it is one line all the way; the sides are
+        // drawn one by one only where cells meet.
+        guard isBare else {
+            let radius = min(cornerRadius, box.width / 2, box.height / 2)
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            hairline.frame = clip.bounds
+            hairline.path = box.isEmpty ? nil
+                : CGPath(roundedRect: box, cornerWidth: max(0, radius), cornerHeight: max(0, radius),
+                         transform: nil)
+            CATransaction.commit()
+            return
+        }
         let path = CGMutablePath()
         // `clip` is flipped: its top is `minY`.
         path.move(to: CGPoint(x: clip.bounds.minX, y: box.minY))
@@ -1018,6 +1050,11 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// transparency left in it. A pinned pane's own sheet, else the theme's background —
     /// the colour glass, frost and the compact grid's window all show the pane against.
     private var dragBackdrop: NSColor {
+        if Appearance.plain {
+            return effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 1)
+                : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        }
         let colour: NSColor = switch paneAppearance {
         case .light: .white
         case .dark: NSColor(TerminalTheme.dark.background)

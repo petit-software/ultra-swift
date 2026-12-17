@@ -749,6 +749,7 @@ struct WorkspaceCommands: Commands {
             // And by name: the three the toggle moves between, the current one ticked.
             ColourModeMenu()
             GridModeMenu()
+            MaterialMenu()
             AuroraToggle()
             FootersOnDemandToggle()
 
@@ -1139,7 +1140,7 @@ struct RootView: View {
         // around the DETAIL COLUMN, which reads as a bordered card parked beside the sidebar
         // rather than as one window.
         .background {
-            if Token.Environment_.reduceTransparency {
+            if Token.Environment_.flattensWindow {
                 Token.Colour.tileBackground
             } else {
                 WindowSurface(aurora: auroraColour)
@@ -1340,6 +1341,7 @@ struct RootView: View {
                 Divider()
                 ColourModeMenu()
                 GridModeMenu()
+                MaterialMenu()
                 AuroraToggle()
                 FootersOnDemandToggle()
             } label: {
@@ -1399,16 +1401,41 @@ struct GridModeMenu: View {
     }
 }
 
+/// Material ▸ Glass, Plain — the current one ticked (`Appearance.SurfaceMaterial`). One
+/// definition for the View menu and the window's `…` menu; `PaneCommands.materials` are
+/// the same two in the palette, and Settings ▸ Appearance has the choice too.
+struct MaterialMenu: View {
+    @State private var revision = 0
+
+    private var material: Binding<Appearance.SurfaceMaterial> {
+        Binding(get: { _ = revision; return Appearance.material },
+                set: { Appearance.material = $0 })
+    }
+
+    var body: some View {
+        Picker("Material", selection: material) {
+            ForEach(Appearance.SurfaceMaterial.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .onReceive(NotificationCenter.default.publisher(for: Preferences.didChange)) { _ in
+            revision &+= 1
+        }
+    }
+}
+
 /// Aurora, ticked while it is on: the glow in the project's colour at the foot of the
 /// window (`Appearance.aurora`). One definition for the View menu and the window's `…`
 /// menu; `PaneCommands.toggleAurora` is the same switch in the palette, and Settings ▸
 /// Appearance has it beside its strength.
 struct AuroraToggle: View {
     @State private var revision = 0
+    private var isPlain: Bool { _ = revision; return Appearance.plain }
 
     var body: some View {
         Toggle("Aurora", isOn: Binding(get: { _ = revision; return Appearance.aurora },
                                        set: { Appearance.aurora = $0 }))
+            // The plain material draws none.
+            .disabled(isPlain)
             .onReceive(NotificationCenter.default.publisher(for: Preferences.didChange)) { _ in
                 revision &+= 1
             }

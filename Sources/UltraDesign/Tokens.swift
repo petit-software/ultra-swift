@@ -171,10 +171,19 @@ public enum Token {
         public static var windowTint: NSColor {
             // Both amounts are read INSIDE the resolver, so a change to either reaches a
             // colour that has already been handed out.
+            // Plain, all of it: the material under the tint is covered, not smoked.
             NSColor(name: nil) { appearance in
                 appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                    ? NSColor.black.withAlphaComponent(Appearance.windowTintDark)
-                    : NSColor.white.withAlphaComponent(Appearance.windowTintLight)
+                    ? NSColor.black.withAlphaComponent(Appearance.plain ? 1 : Appearance.windowTintDark)
+                    : NSColor.white.withAlphaComponent(Appearance.plain ? 1 : Appearance.windowTintLight)
+            }
+        }
+
+        /// The one colour of the plain material (`Appearance.SurfaceMaterial`): white in
+        /// light appearance, black in dark.
+        public static var plainSurface: NSColor {
+            NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
             }
         }
 
@@ -374,6 +383,10 @@ public enum Token {
         public static var reduceMotion: Bool {
             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         }
+        /// Whether a surface under a whole window is drawn as a flat system colour. Not in
+        /// the plain material, which is opaque already and the colour that was asked for.
+        @MainActor public static var flattensWindow: Bool { reduceTransparency && !Appearance.plain }
+
         public static var reduceTransparency: Bool {
             NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         }

@@ -573,7 +573,7 @@ struct AnswerWindowView: View {
         .frame(minWidth: AnswerPanel.minSize.width, maxWidth: .infinity,
                minHeight: AnswerPanel.minSize.height, maxHeight: .infinity)
         .background {
-            if Token.Environment_.reduceTransparency {
+            if Token.Environment_.flattensWindow {
                 Token.Colour.tileBackground
             } else {
                 WindowSurface(alwaysActive: true)

@@ -67,7 +67,7 @@ struct SessionSidebar: View {
         // lays down the column's edge are taken off too (`SidebarColumnChrome`), so
         // nothing parts the sidebar's side of the window from the canvas's.
         ZStack {
-            if Token.Environment_.reduceTransparency {
+            if Token.Environment_.flattensWindow {
                 Token.Colour.tileBackground.ignoresSafeArea()
             } else {
                 // The LEFT corners only: those are the window's. With the project's

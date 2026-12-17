@@ -639,7 +639,7 @@ final class WindowSurfaceView: NSVisualEffectView {
             // Nil is no colour at all, not clear at some strength: `.clear` is black with
             // no alpha, and black at 45% is a shadow in the sidebar's corner.
             let colour = auroraColour ?? .black
-            let strength = auroraColour != nil && Appearance.aurora
+            let strength = auroraColour != nil && Appearance.aurora && !Appearance.plain
                 && !Token.Environment_.increaseContrast ? Appearance.auroraStrength : 0
             aurora.colors = [colour.withAlphaComponent(strength).cgColor,
                              colour.withAlphaComponent(strength * 0.35).cgColor,

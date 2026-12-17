@@ -107,3 +107,7 @@
 - [x] A pane dragged from its own window onto its session's canvas lands where the highlight shows, as one undo step; a pane of another project is refused (`LayoutStore.receive`)
 - [x] A pane's own window is the pane alone, with no traffic lights and no bar: its header moves the window, its ✕ closes the pane, its `…` menu has Dock In; ⌥-drag picks the pane up to drop it in the main window (`PaneWindowContent`)
 - [x] Pane ▸ Keep Window on Top, and in the pane's `…` menu: the window stays over every other app's, remembered with the session (`LayoutStore.keepsOnTop`)
+
+## Material: glass or plain
+
+- [x] Material ▸ Glass, Plain in the sidebar's `…` menu, the View menu, the palette and Settings ▸ Appearance: plain is one solid colour for the window and its panes, white in light and black in dark, with a hairline round each pane and no aurora (`Appearance.material`)

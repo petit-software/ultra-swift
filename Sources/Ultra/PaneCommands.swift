@@ -21,7 +21,7 @@ enum PaneCommands {
                                  + [nextSession, previousSession] + prompt
                                  + [moveSessionToNewWindow, mergeWindows, toggleActiveSessions, markSessionInactive, markSessionActive]
                                  + [showAgents, openAgentProject, openWaiting, answerWindow, toggleAppearance]
-                                 + colourModes + gridModes + [toggleAurora, toggleFootersOnDemand]
+                                 + colourModes + gridModes + materials + [toggleAurora, toggleFootersOnDemand]
                                  + [filterProjects, clearProjectFilter, copyCanvasDiagnostics]
                                  + (AgentsOverview.isDevBuild ? [agentsDemo, projectsDemo, answerDemo] : [])
 
@@ -132,7 +132,8 @@ enum PaneCommands {
     static let toggleAurora = AppCommand(
         id: "view.toggleAurora", title: "Toggle Aurora",
         symbol: "sparkles", menuPath: ["View"],
-        keywords: ["Aurora Mode", "Project Glow", "Window Glow", "Show Aurora", "Hide Aurora"]) { _ in
+        keywords: ["Aurora Mode", "Project Glow", "Window Glow", "Show Aurora", "Hide Aurora"],
+        isEnabled: { _ in !Appearance.plain }) { _ in
             Appearance.aurora.toggle()
         }
 
@@ -180,6 +181,23 @@ enum PaneCommands {
                    keywords: ["Grid Mode Compact", "Compact Mode", "Remove Gaps", "No Gaps",
                               "No Gutters", "Edge to Edge", "Dense Layout"]) { _ in
             Appearance.gridMode = .compact
+        },
+    ]
+
+    /// Material: glass, the window and its panes over the blurred desktop — or plain, one
+    /// solid colour, white in light and black in dark (`Appearance.SurfaceMaterial`).
+    /// View ▸ Material, the window's `…` menu, and the palette.
+    static let materials: [AppCommand] = [
+        AppCommand(id: "view.material.glass", title: "Switch to Glass Material",
+                   symbol: "circle.lefthalf.filled", menuPath: ["View", "Material"],
+                   keywords: ["Material Glass", "Translucent", "Transparent", "Blur", "Frosted"]) { _ in
+            Appearance.material = .glass
+        },
+        AppCommand(id: "view.material.plain", title: "Switch to Plain Material",
+                   symbol: "circle.fill", menuPath: ["View", "Material"],
+                   keywords: ["Material Plain", "Solid Color", "Plain Colour", "White Background",
+                              "Black Background", "Opaque", "No Transparency", "No Glass"]) { _ in
+            Appearance.material = .plain
         },
     ]
 
