@@ -64,6 +64,20 @@ public enum DropZone {
         return .edge(paneID, nearestEdge(of: frame, to: point))
     }
 
+    /// Where a pane from ANOTHER canvas — one in a window of its own, dragged back — would
+    /// land. Only ever an insertion: there is nothing for it to trade places with, so the
+    /// middle of a pane reads as its nearest edge. And the only pane of a canvas can be
+    /// landed beside at its outer edges too, which for a pane already there is a no-op.
+    public static func insertionTarget(at point: CGPoint,
+                                       frames: [PaneID: CGRect],
+                                       canvas: CGRect) -> DropTarget? {
+        guard canvas.width > 0, canvas.height > 0 else { return nil }
+        if let edge = rootEdge(at: point, canvas: canvas) { return .root(edge) }
+        guard let (paneID, frame) = frames.first(where: { $0.value.contains(point) })
+        else { return nil }
+        return .edge(paneID, nearestEdge(of: frame, to: point))
+    }
+
     /// What a drop at `point` would do on a canvas whose arrangement is computed — the
     /// Agents overview's grid. Only a swap: an edge or a root move would put a split in
     /// the tree that nothing computed, and the next rebuild of the grid would throw it

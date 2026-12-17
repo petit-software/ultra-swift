@@ -503,7 +503,7 @@ public final class SplitCanvasView: NSView {
 
         // None, on the canvas the keyboard is not in: one pane in the window reads focused.
         store.surfaces.setFocused(store.isActiveCanvas ? displayTree.focused : nil)
-        store.surfaces.setCanClose(displayTree.paneCount > 1)
+        store.surfaces.setCanClose(displayTree.paneCount > 1 || store.closesLastPane)
         store.surfaces.setZoom(displayTree.zoomed, canZoom: displayTree.paneCount > 1)
         overlay.update(result: result)
     }
@@ -617,6 +617,13 @@ public final class SplitCanvasView: NSView {
             store.focus(paneID)
             assertKeyboardFocus()
             NSAccessibility.post(element: self, notification: .focusedUIElementChanged)
+        } else if store.movesWindowByMargin, let window {
+            if event.clickCount == 2 {
+                window.performTitleBarDoubleClick()
+            } else {
+                window.performDrag(with: event)
+            }
+            return
         }
         super.mouseDown(with: event)
     }

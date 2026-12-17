@@ -79,11 +79,16 @@ public struct PaneWindowLayout: Codable, Equatable, Sendable {
     /// their own: `frame` is then a place on that canvas, not on a screen. Absent in
     /// every document written before panes could float.
     public var floats: Bool?
+    /// True for a window kept over every other app's. Absent otherwise, and in every
+    /// document written before a window could be.
+    public var keepsOnTop: Bool?
 
-    public init(tree: LayoutTree, frame: CGRect? = nil, floats: Bool = false) {
+    public init(tree: LayoutTree, frame: CGRect? = nil, floats: Bool = false,
+                keepsOnTop: Bool = false) {
         self.tree = tree
         self.frame = frame.map(WindowFrame.init)
         self.floats = floats ? true : nil
+        self.keepsOnTop = keepsOnTop ? true : nil
     }
 }
 

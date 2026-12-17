@@ -190,3 +190,34 @@ struct ResizeAtMinimumTests {
         #expect(moved != 0, "giving space back is always available")
     }
 }
+
+@Suite("Dropping a pane from another canvas")
+struct InsertionTargetTests {
+    let canvas = CGRect(x: 0, y: 0, width: 1000, height: 800)
+
+    @Test("the middle of a pane is its nearest edge: there is nothing to swap with")
+    func neverSwaps() {
+        let pane = PaneID()
+        let target = DropZone.insertionTarget(at: CGPoint(x: 560, y: 400),
+                                              frames: [pane: canvas], canvas: canvas)
+        #expect(target == .edge(pane, .right))
+    }
+
+    @Test("the only pane can be landed beside at the canvas's own edge")
+    func rootOfOne() {
+        let target = DropZone.insertionTarget(at: CGPoint(x: 2, y: 400),
+                                              frames: [PaneID(): canvas], canvas: canvas)
+        #expect(target == .root(.left))
+    }
+
+    @Test("a pane already in the tree is not inserted twice")
+    func insertOnce() {
+        let pane = PaneID(), new = PaneID()
+        var tree = LayoutTree(single: pane)
+        let again = tree.insert(pane, atRootEdge: .left)
+        let fresh = tree.insert(new, atRootEdge: .left)
+        #expect(!again && fresh)
+        #expect(tree.paneIDs == [new, pane])
+        #expect(tree.focused == new && tree.validate().isEmpty)
+    }
+}

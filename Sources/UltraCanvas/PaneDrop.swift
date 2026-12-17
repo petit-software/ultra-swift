@@ -72,6 +72,12 @@ extension SplitCanvasView {
         defer { clearDropHighlight() }
         guard let dragged = Self.pane(from: sender) else { return false }
         guard let target = dropTarget(sender, dragging: dragged) else { return false }
+        guard store.tree.contains(dragged) else {
+            // From a window of its own, which closes when its last pane goes: after the
+            // drag that began in it is over.
+            DispatchQueue.main.async { [store] in store.receive(dragged, at: target) }
+            return true
+        }
         store.apply(target, dragging: dragged)
         return true
     }
@@ -80,6 +86,11 @@ extension SplitCanvasView {
     /// only trade places: see `DropZone.swapTarget`.
     private func dropTarget(_ sender: NSDraggingInfo, dragging dragged: PaneID) -> DropTarget? {
         let point = convert(sender.draggingLocation, from: nil)
+        if !store.tree.contains(dragged) {
+            guard store.canReceive(dragged) else { return nil }
+            return DropZone.insertionTarget(at: point, frames: currentResult.frames,
+                                            canvas: layoutBounds)
+        }
         if store.isFixedArrangement {
             return DropZone.swapTarget(at: point, frames: currentResult.frames, dragged: dragged)
         }

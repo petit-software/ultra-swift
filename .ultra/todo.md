@@ -100,3 +100,10 @@
 ## Ask before quitting
 
 - [x] ⌘Q, Quit in the menu bar item and closing the last pane ask "Quit Ultra?" first, naming the agents still working; ↩ quits, ⎋ cancels, and Don't ask again or Settings ▸ General ▸ Quitting turns it off. A logout, a restart and Sparkle's relaunch into an update never ask (`QuitConfirmation`)
+
+## Drag a pane out to a window of its own
+
+- [x] A pane dragged by its header and let go outside the window opens in a window of its own there, at the size it was; the card wears the new-window symbol while it is outside; ⎋, and a drop on the window's own sidebar or bar, cancel (`PaneDragHandleView`)
+- [x] A pane dragged from its own window onto its session's canvas lands where the highlight shows, as one undo step; a pane of another project is refused (`LayoutStore.receive`)
+- [x] A pane's own window is the pane alone, with no traffic lights and no bar: its header moves the window, its ✕ closes the pane, its `…` menu has Dock In; ⌥-drag picks the pane up to drop it in the main window (`PaneWindowContent`)
+- [x] Pane ▸ Keep Window on Top, and in the pane's `…` menu: the window stays over every other app's, remembered with the session (`LayoutStore.keepsOnTop`)

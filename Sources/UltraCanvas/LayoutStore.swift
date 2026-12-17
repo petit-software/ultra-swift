@@ -88,6 +88,8 @@ public final class LayoutStore {
     /// Whether this canvas floats over its session's canvas, in the same window, rather
     /// than standing in a window of its own. See "Floating panes" below.
     public fileprivate(set) var isFloating = false
+    /// Whether a pane window's window stays over every other app's.
+    public fileprivate(set) var keepsOnTop = false
     /// Where a floating canvas is, in its session's canvas's coordinates.
     public fileprivate(set) var floatFrame: CGRect = .zero
     /// Whether a floating canvas is being dragged: held, it follows the pointer exactly
@@ -191,6 +193,21 @@ public final class LayoutStore {
         surfaces.actions.zoom = { [weak self] paneID in self?.toggleZoom(paneID) }
         surfaces.actions.windowMove = { [weak self] paneID in self?.windowMove(for: paneID) }
         surfaces.actions.floatMove = { [weak self] paneID in self?.floatMove(for: paneID) }
+        surfaces.actions.tearOff = { [weak self] paneID in
+            guard let self, canMoveToNewWindow(paneID) else { return nil }
+            return { [weak self] frame in self?.moveToNewWindow(paneID, frame: frame) }
+        }
+        surfaces.actions.movesWindow = { [weak self] in
+            guard let self else { return false }
+            return closesLastPane && tree.paneCount == 1
+        }
+        surfaces.actions.windowPin = { [weak self] in
+            guard let self, isPaneWindow, !isFloating else { return nil }
+            return (keepsOnTop, { [weak self] in
+                guard let self else { return }
+                setKeepsOnTop(!keepsOnTop)
+            })
+        }
         // A pane lent to this store whose home has released it: off this canvas, no
         // release of this store's own.
         surfaces.onEvicted = { [weak self] paneID in
@@ -301,6 +318,10 @@ public final class LayoutStore {
     public func closeFocused() { close(tree.focused) }
 
     public func close(_ paneID: PaneID) {
+        if closesLastPane, tree.paneIDs == [paneID], !surfaces.lockedOpen.contains(paneID) {
+            owner?.closePaneWindow(self)
+            return
+        }
         guard tree.paneCount > 1 else { SystemBeep.play(); return }
         // A visitor that is the last pane of its own canvas: closing it here would empty
         // that canvas, so it is closed from home or not at all.
@@ -531,7 +552,8 @@ extension LayoutStore {
                                              PaneWindowLayout(tree: $0.tree,
                                                               frame: $0.isFloating ? $0.floatFrame
                                                                                    : $0.windowFrame,
-                                                              floats: $0.isFloating)
+                                                              floats: $0.isFloating,
+                                                              keepsOnTop: $0.keepsOnTop)
                                          })
         // Ensure every pane in the tree has a record, even one never yet materialised.
         for paneID in tree.paneIDs {
@@ -612,6 +634,39 @@ extension LayoutStore {
     /// how two windows of one app are told apart in a list of them.
     public var systemWindowTitle: String { isPaneWindow ? windowTitle : "Ultra" }
 
+    /// Whether closing the last pane here is a thing to do: in a window of its own it
+    /// closes the window with it. Anywhere else the last pane stays.
+    var closesLastPane: Bool { isPaneWindow && !isFloating }
+
+    /// Whether the margin round the panes is something to take the window by: a pane's own
+    /// window, which has no bar.
+    var movesWindowByMargin: Bool { isPaneWindow && !isFloating }
+
+    /// The last pane of a pane window closed: its process stops, like any closed pane's,
+    /// and the window goes. Closing the WINDOW is the other thing — that docks its panes.
+    fileprivate func closePaneWindow(_ window: LayoutStore) {
+        guard window.owner === self else { return }
+        let layout = PaneWindowLayout(tree: window.tree, frame: window.windowFrame,
+                                      keepsOnTop: window.keepsOnTop)
+        trace("CLOSE pane window")
+        window.surfaces.prune(keeping: [])
+        dissolve(window)
+        persist()
+        onGeometrySettled?()
+        // Undone like any other close: the pane built again, where it was.
+        registerUndo("Close Pane") { store in
+            store.restorePaneWindows([layout])
+            store.persist()
+            store.registerUndo("Close Pane") { store in
+                guard let window = store.paneWindows.first(where: {
+                    !$0.isFloating && $0.tree.paneIDs == layout.tree.paneIDs
+                }) else { return }
+                store.closePaneWindow(window)
+            }
+        }
+        reclaimKeyboardFocus()
+    }
+
     /// The session's own store, whichever canvas this is.
     public var session: LayoutStore { owner ?? self }
 
@@ -639,13 +694,16 @@ extension LayoutStore {
 
     /// Move a pane into a new window of its own. Undoable: ⌘Z in the main window brings
     /// it back to where it was, while it is still in that window.
+    ///
+    /// `frame` is where on screen the window opens — where a dragged pane was let go.
+    /// Without one it opens where macOS puts a new window.
     @discardableResult
-    public func moveToNewWindow(_ paneID: PaneID? = nil) -> LayoutStore? {
+    public func moveToNewWindow(_ paneID: PaneID? = nil, frame: CGRect? = nil) -> LayoutStore? {
         let paneID = paneID ?? tree.focused
         guard canMoveToNewWindow(paneID) else { SystemBeep.play(); return nil }
         let previous = tree
         trace("MOVE TO WINDOW \(paneID.uuidString.prefix(8))")
-        guard let window = sendToNewWindow([paneID]) else { return nil }
+        guard let window = sendToNewWindow([paneID], frame: frame) else { return nil }
         registerUndo("Move Pane to New Window") { store in
             guard let window = store.paneWindows.first(where: { $0.tree.contains(paneID) })
             else { return }
@@ -662,6 +720,50 @@ extension LayoutStore {
         owner.takeBack([paneID], from: self)
     }
 
+    /// Whether a pane dragged onto this canvas from elsewhere can land on it: it is in a
+    /// window of its own, and this is the canvas it came from. A pane of another session
+    /// has another session's shell, folder and document, and is not taken.
+    public func canReceive(_ paneID: PaneID) -> Bool {
+        !isPaneWindow && !isFixedArrangement && paneWindow(holding: paneID) != nil
+    }
+
+    /// Take a pane in a window of its own back to the place it was dropped on.
+    public func receive(_ paneID: PaneID, at target: DropTarget) {
+        guard canReceive(paneID), let window = paneWindow(holding: paneID) else {
+            SystemBeep.play()
+            return
+        }
+        takeBack([paneID], from: window, at: target)
+    }
+
+    private func paneWindow(holding paneID: PaneID) -> LayoutStore? {
+        paneWindows.first { !$0.isFloating && $0.tree.contains(paneID) }
+    }
+
+    /// Keep this pane window's window over every other app's, or stop.
+    public func setKeepsOnTop(_ keeps: Bool) {
+        guard isPaneWindow, !isFloating else { SystemBeep.play(); return }
+        guard keepsOnTop != keeps else { return }
+        keepsOnTop = keeps
+        persist()
+    }
+
+    /// The smallest window a dragged-out pane opens in.
+    static let minTornOffSize = CGSize(width: 420, height: 300)
+
+    /// Where the window of a pane let go at `point` opens: the pane's own size and the
+    /// margin round it, its header under the pointer, all of it on the screen.
+    static func tornOffFrame(pane: CGSize, at point: CGPoint, visible: CGRect,
+                             margin: CGFloat = Appearance.canvasPadding) -> CGRect {
+        let size = CGSize(width: min(max(pane.width + margin * 2, minTornOffSize.width), visible.width),
+                          height: min(max(pane.height + margin * 2, minTornOffSize.height), visible.height))
+        let x = point.x - min(160, size.width / 2)
+        let y = point.y + margin + Token.Space.tileHeaderHeight / 2 - size.height
+        return CGRect(x: min(max(x, visible.minX), visible.maxX - size.width).rounded(),
+                      y: min(max(y, visible.minY), visible.maxY - size.height).rounded(),
+                      width: size.width.rounded(), height: size.height.rounded())
+    }
+
     /// Every pane of a pane window back to the session's canvas: what closing the window
     /// does. Nothing stops.
     public func returnAllPanes() {
@@ -675,7 +777,7 @@ extension LayoutStore {
         // A floating pane docks from the header's own menu: see `floatMove`.
         if isFloating { return nil }
         if isPaneWindow {
-            return ("Move Pane Back to Main Window", "arrow.up.right.and.arrow.down.left", { [weak self] in
+            return ("Dock In", "arrow.up.right.and.arrow.down.left", { [weak self] in
                 self?.moveBackToMainWindow(paneID)
             })
         }
@@ -690,8 +792,10 @@ extension LayoutStore {
         var placed = Set(tree.paneIDs)
         for layout in layouts where placed.isDisjoint(with: layout.tree.paneIDs) {
             placed.formUnion(layout.tree.paneIDs)
-            onPaneWindowCreated?(makePaneWindow(tree: layout.tree, frame: layout.frame?.rect,
-                                                floating: layout.floats == true))
+            let window = makePaneWindow(tree: layout.tree, frame: layout.frame?.rect,
+                                        floating: layout.floats == true)
+            window.keepsOnTop = layout.keepsOnTop == true
+            onPaneWindowCreated?(window)
             floatRevision &+= 1
         }
     }
@@ -768,21 +872,24 @@ extension LayoutStore {
     /// Take panes from a pane window into this canvas.
     ///
     /// Into `restoring` when given — the tree as it was before the pane left, which is how
-    /// an undo puts it back exactly — and otherwise each beside the focused pane.
+    /// an undo puts it back exactly — else at `target`, where a drag dropped it, and
+    /// otherwise each beside the focused pane.
     fileprivate func takeBack(_ panes: [PaneID], from window: LayoutStore,
-                              restoring: LayoutTree? = nil) {
+                              restoring: LayoutTree? = nil, at target: DropTarget? = nil) {
         guard window.owner === self else { return }
         let moving = panes.filter(window.tree.contains)
         guard !moving.isEmpty else { return }
         // What an undo of this sends them back out as: floating where they were, or a window.
         let floated = window.isFloating
-        let floatedAt = window.floatFrame
+        let frame = floated ? window.floatFrame : window.windowFrame
         var candidate = restoring ?? tree
         for paneID in moving {
             // A pane the window never built has no surface to hand over; this canvas
             // builds it when it lays it out, as a restore would.
             window.surfaces.handOver(paneID, to: surfaces)
-            if restoring == nil { candidate.split(candidate.focused, edge: .right, newPane: paneID) }
+            if restoring == nil, !Self.insert(paneID, into: &candidate, at: target) {
+                candidate.split(candidate.focused, edge: .right, newPane: paneID)
+            }
         }
         if let last = moving.last { candidate.focused = last }
         let remaining = window.tree.paneIDs.filter { !moving.contains($0) }
@@ -798,18 +905,18 @@ extension LayoutStore {
         }
         commitWithoutUndo(candidate)
         if restoring == nil {
-            registerUndo(floated ? "Dock Pane" : "Move Pane Back to Main Window") { store in
+            registerUndo(floated ? "Dock Pane" : "Dock In") { store in
                 guard let window = store.sendToNewWindow(moving, floating: floated,
-                                                         frame: floated ? floatedAt : nil)
+                                                         frame: frame)
                 else { return }
-                store.registerUndo("Move Pane Back to Main Window") { store in
-                    store.takeBack(moving, from: window)
+                store.registerUndo("Dock In") { store in
+                    store.takeBack(moving, from: window, at: target)
                 }
             }
         } else {
             registerUndo(floated ? "Float Pane" : "Move Pane to New Window") { store in
                 guard let window = store.sendToNewWindow(moving, floating: floated,
-                                                         frame: floated ? floatedAt : nil)
+                                                         frame: frame)
                 else { return }
                 store.registerUndo(floated ? "Float Pane" : "Move Pane to New Window") { store in
                     store.takeBack(moving, from: window, restoring: restoring)
@@ -817,6 +924,18 @@ extension LayoutStore {
             }
         }
         reclaimKeyboardFocus()
+    }
+
+    /// A pane from another canvas into `tree` where it was dropped. False when there is no
+    /// such place — none was given, or the pane it names has closed since.
+    private static func insert(_ paneID: PaneID, into tree: inout LayoutTree,
+                               at target: DropTarget?) -> Bool {
+        switch target {
+        case .root(let edge): tree.insert(paneID, atRootEdge: edge)
+        case .edge(let other, let edge):
+            tree.contains(other) && tree.split(other, edge: edge, newPane: paneID)
+        case .swap, nil: false
+        }
     }
 
     /// Forget a pane window and close it. Its panes have gone elsewhere, or the caller

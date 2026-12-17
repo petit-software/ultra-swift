@@ -156,6 +156,133 @@ struct PaneWindowTests {
         #expect(session.released.isEmpty)
     }
 
+    @Test("a pane let go outside opens where it was let go, and undo then redo keep the place")
+    func tearOffFrame() throws {
+        let session = Session(.twoAcross)
+        session.settle()
+        let pane = session.store.tree.paneIDs[0]
+        let frame = CGRect(x: 300, y: 200, width: 640, height: 480)
+        let open = try #require(session.store.surfaces.actions.tearOff(pane))
+        open(frame)
+        #expect(session.store.paneWindows.first?.windowFrame == frame)
+        // The one left behind is the last on its canvas, and stays.
+        #expect(session.store.surfaces.actions.tearOff(session.store.tree.paneIDs[0]) == nil)
+
+        session.store.undoManager.undo()
+        session.settle()
+        session.store.undoManager.redo()
+        #expect(session.store.paneWindows.first?.windowFrame == frame)
+    }
+
+    @Test("a torn-off window has its bar under the pointer and stays on the screen")
+    func tornOffPlacement() {
+        let visible = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let free = LayoutStore.tornOffFrame(pane: CGSize(width: 700, height: 500),
+                                            at: CGPoint(x: 800, y: 900), visible: visible, margin: 8)
+        #expect(free.size == CGSize(width: 716, height: 516))
+        #expect(free.contains(CGPoint(x: 800, y: 900)))
+        #expect(free.maxY - 900 == 26)
+        for point in [CGPoint(x: 0, y: 0), CGPoint(x: 1599, y: 999)] {
+            let frame = LayoutStore.tornOffFrame(pane: CGSize(width: 100, height: 4000),
+                                                 at: point, visible: visible)
+            #expect(visible.contains(frame))
+            #expect(frame.width == LayoutStore.minTornOffSize.width)
+        }
+    }
+
+    @Test("closing the only pane of its window stops it and closes the window; undo opens it again")
+    func closeLastInWindow() throws {
+        let session = Session(.twoAcross)
+        session.settle()
+        let pane = session.store.tree.paneIDs[0]
+        let frame = CGRect(x: 300, y: 200, width: 640, height: 480)
+        let window = try #require(session.store.moveToNewWindow(pane, frame: frame))
+        session.settle()
+        #expect(window.surfaces.actions.movesWindow())
+        session.store.undoManager.removeAllActions()
+
+        window.surfaces.actions.close(pane)
+        #expect(session.released == [pane])
+        #expect(session.store.paneWindows.isEmpty && session.dismissed == 1)
+        #expect(!session.store.tree.contains(pane))
+
+        session.store.undoManager.undo()
+        #expect(session.store.paneWindows.first?.tree.paneIDs == [pane])
+        #expect(session.store.paneWindows.first?.windowFrame == frame)
+    }
+
+    @Test("only a drop outside the window, taken by nobody and not cancelled, takes a pane out")
+    func leaving() {
+        let window = CGRect(x: 100, y: 100, width: 800, height: 600)
+        let outside = CGPoint(x: 1200, y: 300), inside = CGPoint(x: 110, y: 300)
+        #expect(PaneDragHandleView.leaves(window: window, at: outside, operation: [], isCancelled: false))
+        #expect(!PaneDragHandleView.leaves(window: window, at: inside, operation: [], isCancelled: false))
+        #expect(!PaneDragHandleView.leaves(window: window, at: outside, operation: .move, isCancelled: false))
+        #expect(!PaneDragHandleView.leaves(window: window, at: outside, operation: [], isCancelled: true))
+    }
+
+    @Test("a pane dropped back lands where it was dropped, the same view, in one undo step",
+          arguments: [UltraLayout.Edge.left, .right, .top, .bottom])
+    func dropBack(edge: UltraLayout.Edge) throws {
+        for toRoot in [true, false] {
+            let session = Session(.threeAcross)
+            session.settle()
+            let panes = session.store.tree.paneIDs
+            let view = session.store.surfaces.surface(for: panes[1])
+            try #require(session.store.moveToNewWindow(panes[1]) != nil)
+            session.settle()
+            let apart = session.store.tree
+            // Out and back are two steps in the app. Here they share a turn of the run
+            // loop, which the undo manager makes one group of.
+            session.store.undoManager.removeAllActions()
+
+            #expect(session.store.canReceive(panes[1]))
+            session.store.receive(panes[1], at: toRoot ? .root(edge) : .edge(panes[2], edge))
+            session.settle()
+
+            var expected = apart
+            let placed = toRoot ? expected.insert(panes[1], atRootEdge: edge)
+                                : expected.split(panes[2], edge: edge, newPane: panes[1])
+            #expect(placed)
+            #expect(session.store.tree.paneIDs == expected.paneIDs)
+            #expect(session.store.tree.focused == panes[1])
+            #expect(session.store.surfaces.existingSurface(for: panes[1]) === view)
+            #expect(session.store.paneWindows.isEmpty && session.dismissed == 1)
+
+            let landed = session.store.tree.paneIDs
+            session.store.undoManager.undo()
+            session.settle()
+            #expect(session.store.tree.paneIDs == apart.paneIDs)
+            #expect(session.store.paneWindows.count == 1)
+            session.store.undoManager.redo()
+            session.settle()
+            #expect(session.store.tree.paneIDs == landed)
+            #expect(session.factory.builds[panes[1]] == 1 && session.released.isEmpty)
+        }
+    }
+
+    @Test("a canvas takes back only its own session's panes")
+    func refusesStrangers() throws {
+        let session = Session(.twoAcross), other = Session(.twoAcross)
+        let pane = session.store.tree.paneIDs[0]
+        let window = try #require(session.store.moveToNewWindow(pane))
+        #expect(!other.store.canReceive(pane))
+        #expect(!window.canReceive(session.store.tree.paneIDs[0]))
+        #expect(!session.store.canReceive(PaneID()))
+    }
+
+    @Test("a window kept on top is still kept there after a restore")
+    func keepsOnTop() throws {
+        let session = Session(.twoAcross)
+        let window = try #require(session.store.moveToNewWindow())
+        window.setKeepsOnTop(true)
+        let data = try JSONEncoder().encode(session.store.document)
+        let document = try JSONDecoder().decode(WorkspaceDocument.self, from: data)
+        let restored = LayoutStore(tree: document.tree) { CountingFactory().make($0) }
+        restored.restorePaneWindows(try #require(document.paneWindows))
+        #expect(restored.paneWindows.first?.keepsOnTop == true)
+    }
+
     @Test("closing a pane in its own window stops it, like closing it anywhere")
     func closeInWindowReleases() throws {
         let session = Session(.threeAcross)
@@ -229,7 +356,7 @@ struct PaneWindowTests {
         let pane = session.store.tree.paneIDs[0]
         #expect(session.store.surfaces.actions.windowMove(pane)?.title == "Move Pane to New Window")
         let window = try #require(session.store.moveToNewWindow(pane))
-        #expect(window.surfaces.actions.windowMove(pane)?.title == "Move Pane Back to Main Window")
+        #expect(window.surfaces.actions.windowMove(pane)?.title == "Dock In")
         #expect(session.store.surfaces.actions.windowMove(session.store.tree.paneIDs[0]) == nil,
                 "the last pane of the main window has nowhere to go")
         #expect(window.surfaces.actions.windowMove(pane)?.symbol == "arrow.up.right.and.arrow.down.left")

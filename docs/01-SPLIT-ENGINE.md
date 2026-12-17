@@ -408,6 +408,20 @@ Corners belong to whichever band they are deeper into, so the two meet on the co
 diagonal rather than one winning by declaration order. With a single pane the root drop is
 refused: wrapping the root around its only child is a no-op wearing a gesture.
 
+**Out of the window, and back.** Let go outside the window it is in, a pane opens in a window
+of its own there, at the size it was — the same verb as Pane ▸ Move Pane to New Window (⇧⌘M),
+given a frame. The window's own sidebar and bar are not outside it: a drop there cancels, as ⎋
+does anywhere. The last pane cannot leave.
+
+That window is the pane and nothing else: no traffic lights, no bar. The pane's header is its
+title bar. Its band moves the window, its ✕ (⌘W) closes the pane and the window with it, and
+its `…` menu has Dock In (⇧⌘M) and Keep Window on Top. File ▸ Close Window docks what is in it.
+
+⌥-dragging the header picks the pane up instead. A pane dragged from its own window onto its
+session's canvas lands where the highlight shows (`DropZone.insertionTarget`): always an
+insertion, never a swap, since it has no place there to trade. Another session's canvas
+refuses it.
+
 ---
 
 ## 8. Undo, persistence, restore

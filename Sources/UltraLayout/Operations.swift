@@ -302,8 +302,16 @@ extension LayoutTree {
     public mutating func move(_ paneID: PaneID, toRootEdge edge: Edge) -> Bool {
         guard contains(paneID), paneCount >= 2 else { return false }
         var candidate = self
-        guard candidate.close(paneID) else { return false }
+        guard candidate.close(paneID), candidate.insert(paneID, atRootEdge: edge) else { return false }
+        self = candidate
+        return true
+    }
 
+    /// Put a pane that is not in the tree along one edge of the whole of it: the second
+    /// half of the move above, and how a pane arrives from another canvas.
+    public mutating func insert(_ paneID: PaneID, atRootEdge edge: Edge) -> Bool {
+        guard !contains(paneID) else { return false }
+        var candidate = self
         let moved = LayoutNode.leaf(Leaf(paneID: paneID))
         // Leading edges put the pane FIRST in the container; trailing edges put it last.
         // The axis follows the edge, so a left or right drop makes a horizontal split.

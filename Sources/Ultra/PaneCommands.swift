@@ -1160,14 +1160,10 @@ enum PaneCommands {
         AppCommand(id: "pane.close", title: "Close Pane", symbol: "xmark", menuPath: ["Pane"],
                    binding: KeyBinding("w", [.command])) { store in
             guard store.tree.paneCount > 1 else {
-                // A pane window's last pane: the window closes, and the pane goes back to
-                // the main window still running — closing a pane window stops nothing.
+                // A pane alone in a window of its own closes like any pane, and the window
+                // with it: what the ✕ in its header does. Dock In is what sends it back.
                 if store.isPaneWindow {
-                    if let window = PaneWindows.window(for: store) {
-                        window.performClose(nil)
-                    } else {
-                        store.returnAllPanes()
-                    }
+                    store.closeFocused()
                     return
                 }
                 let sessions = SessionList.holding(store)
@@ -1199,11 +1195,25 @@ enum PaneCommands {
                    binding: KeyBinding("m", [.command, .shift]),
                    keywords: ["Detach Pane", "Pop Out Pane", "Tear Off Pane"],
                    isEnabled: { $0.canMoveToNewWindow() }) { $0.moveToNewWindow() },
-        AppCommand(id: "pane.moveBackToMainWindow", title: "Move Pane Back to Main Window",
+        AppCommand(id: "pane.moveBackToMainWindow", title: "Dock In",
                    symbol: "arrow.up.right.and.arrow.down.left", menuPath: ["Pane"],
                    binding: KeyBinding("m", [.command, .shift]),
-                   keywords: ["Attach Pane", "Return Pane"],
+                   keywords: ["Dock Pane", "Move Pane Back to Main Window", "Attach Pane", "Return Pane"],
                    isEnabled: { $0.isPaneWindow && !$0.isFloating }) { $0.moveBackToMainWindow() },
+        // A pane window over every other app's, and back among them: a browser kept in
+        // sight of an editor. The pin in the window's bar, by key and by name.
+        AppCommand(id: "pane.keepOnTop", title: "Keep Window on Top",
+                   symbol: "pin", menuPath: ["Pane"],
+                   keywords: ["Always on Top", "Pin Window", "Stay in Front"],
+                   isEnabled: { $0.isPaneWindow && !$0.isFloating && !$0.keepsOnTop }) {
+            $0.setKeepsOnTop(true)
+        },
+        AppCommand(id: "pane.stopKeepingOnTop", title: "Stop Keeping Window on Top",
+                   symbol: "pin.slash", menuPath: ["Pane"],
+                   keywords: ["Always on Top", "Unpin Window"],
+                   isEnabled: { $0.isPaneWindow && $0.keepsOnTop }) {
+            $0.setKeepsOnTop(false)
+        },
         // A pane lifted off the tiling to float over it, where it is put, and back. The
         // key path of the pane header's `…` menu. No chord: the palette is one ⌘K away.
         AppCommand(id: "pane.float", title: "Float Pane",

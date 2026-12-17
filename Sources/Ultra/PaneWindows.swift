@@ -3,14 +3,15 @@ import SwiftUI
 import UltraCanvas
 import UltraDesign
 
-/// The windows panes are moved into: Pane ▸ Move Pane to New Window (⇧⌘M).
+/// The windows panes are moved into: Pane ▸ Move Pane to New Window (⇧⌘M), or a pane
+/// dragged by its header and let go outside its window.
 ///
 /// Each shows a pane window's canvas — a `LayoutStore` of the same session, see
 /// `LayoutStore.moveToNewWindow` — and nothing else: no sidebar and no tab belt, because
 /// the sessions are the main window's. Its store is the focused store while it is key, so
 /// the Pane menu, the palette and every key act on the panes in it.
 ///
-/// Closing one is not closing its panes. They go back to the session's canvas, still
+/// Closing the WINDOW (File ▸ Close Window) is not closing its panes. They go back to the session's canvas, still
 /// running — the window was only somewhere to look at them. Quitting is the exception:
 /// the panes stay where they are, so the next launch opens the window again.
 @MainActor
@@ -74,11 +75,27 @@ enum PaneWindows {
         guard windows[id] !== window, let store = stores[id] else { return }
         windows[id] = window
         if let frame = store.windowFrame { window.setFrame(frame, display: false) }
+        keepOnTop(store.keepsOnTop, window)
+        // Hidden, not removed: ⌘M and Close Window act through them.
+        for kind in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            window.standardWindowButton(kind)?.isHidden = true
+        }
         watchTermination()
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification, object: window, queue: .main) { _ in
                 MainActor.assumeIsolated { closed(id) }
             }
+    }
+
+    /// Over every other app's windows, or among them. A window above the normal level is
+    /// left out of Mission Control and ⌘` unless it says otherwise.
+    static func keepOnTop(_ keeps: Bool, _ window: NSWindow) {
+        window.level = keeps ? .floating : .normal
+        if keeps {
+            window.collectionBehavior.formUnion([.managed, .participatesInCycle])
+        } else {
+            window.collectionBehavior.subtract([.managed, .participatesInCycle])
+        }
     }
 
     /// The user closed the window. Its panes go home — unless the app is quitting, when
@@ -100,8 +117,7 @@ enum PaneWindows {
     }
 }
 
-/// What a pane window's window holds: the canvas, on the window's material, with the
-/// project's name over it.
+/// What a pane window's window holds: the canvas, on the window's material.
 struct PaneWindowView: View {
     let id: UUID?
 
@@ -122,15 +138,14 @@ struct PaneWindowView: View {
     }
 }
 
+/// The pane is the whole window: no traffic lights and no bar. Its header is the title bar
+/// — its ✕ closes the pane, its band moves the window, and its `…` menu docks it back in
+/// and keeps the window on top. The margin round the pane moves the window too.
 private struct PaneWindowContent: View {
     let store: LayoutStore
 
     var body: some View {
-        CanvasSurface(store: store)
-            .overlay(alignment: .top) {
-                WindowHeaderTitle(title: store.workspaceTitle)
-                    .ignoresSafeArea()
-            }
+        CanvasSurface(store: store, topInset: Appearance.canvasPadding)
             .background {
                 if Token.Environment_.reduceTransparency {
                     Token.Colour.tileBackground
@@ -141,33 +156,16 @@ private struct PaneWindowContent: View {
             .ignoresSafeArea()
             // The PANE's name, not the project's: in the Dock's menu and the Window menu
             // this window sits beside the main one, and "Ultra" twice says nothing about
-            // which is which. The project is still drawn over the canvas.
+            // which is which.
             .navigationTitle(store.systemWindowTitle)
-            // The same bar as the main window's, and for the same reason: the project's
-            // name is drawn in the middle of it (`WindowHeaderTitle`), which is laid out
-            // for a toolbar's height. Without a toolbar the bar is the bare titlebar's,
-            // half as tall, and the name sat on the pane's top edge.
             .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-            .toolbar {
-                // An empty centre, where the name is drawn: see `RootView`'s toolbar.
-                ToolbarItem(placement: .principal) {
-                    Color.clear.frame(width: 1, height: 1)
-                        .accessibilityHidden(true)
-                }
-                .sharedBackgroundVisibility(.hidden)
-                ToolbarSpacer(.flexible)
-                // What a pane window can do as a window: send its pane home.
-                ToolbarItem(placement: .primaryAction) {
-                    Button { store.moveBackToMainWindow() } label: {
-                        WindowBarGlyph("Move Pane Back to Main Window",
-                                       symbol: "arrow.up.right.and.arrow.down.left")
-                    }
-                    .help("Move Pane Back to Main Window (⇧⌘M)")
-                }
-                .sharedBackgroundVisibility(.hidden)
-            }
             .focusedSceneValue(\.layoutStore, store)
+            .onChange(of: store.keepsOnTop) { _, keeps in
+                if let window = PaneWindows.window(for: store) {
+                    PaneWindows.keepOnTop(keeps, window)
+                }
+            }
     }
 }
 

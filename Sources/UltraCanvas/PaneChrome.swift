@@ -40,6 +40,16 @@ public final class PaneActions {
     /// The pane's way off the tiling to float over it, or back into it: Float Pane or Dock
     /// Pane, for the header's `…` menu. Nil where neither applies. Supplied by the store.
     public var floatMove: (PaneID) -> (title: String, symbol: String, run: () -> Void)? = { _ in nil }
+    /// What letting the pane go outside its window does: opens it in a window of its own at
+    /// this frame on screen. Nil where it cannot leave — the last pane of a window, or one
+    /// that is in a window of its own already. Supplied by the store.
+    public var tearOff: (PaneID) -> ((CGRect) -> Void)? = { _ in nil }
+    /// Whether the header's band moves the WINDOW: the pane is all there is in one of its
+    /// own, and the header is the only title bar that window has. Supplied by the store.
+    public var movesWindow: () -> Bool = { false }
+    /// Whether the pane's window is kept over every other app's, and the switch, for the
+    /// `…` menu. Nil on a canvas that is not in a window of its own. Supplied by the store.
+    public var windowPin: () -> (isOn: Bool, toggle: () -> Void)? = { nil }
     /// Set on a floating canvas only: its header's band MOVES the canvas, by this much
     /// from where the drag began, rather than picking the pane up to drop it elsewhere.
     /// The flag is whether the drag has ended.
@@ -281,6 +291,10 @@ extension PaneHeader {
         if let move = actions.windowMove(paneID) {
             entries.append(.item(title: move.title, symbol: move.symbol, action: move.run))
         }
+        if let pin = actions.windowPin() {
+            entries.append(.item(title: "Keep Window on Top", symbol: "pin", isOn: pin.isOn,
+                                 action: pin.toggle))
+        }
         return entries
     }
 }
@@ -447,7 +461,7 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// trade places.
     private var stripGap: ClosedRange<CGFloat> = 0...0
     private lazy var stripDragHandle = PaneDragHandleView(paneID: paneID) { [weak self] in
-        self?.paneSnapshot()
+        self?.paneSnapshot(leaving: $0)
     }
     private var descriptor: PaneDescriptor
     /// The app's look, watched so a pinned pane can repaint when it flips. A pane with a
@@ -940,7 +954,19 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// The band of the header you can pick the pane up by. Between the identity control on
     /// the left and the split cluster on the right, so all three keep their own gestures.
     private lazy var dragHandle: PaneDragHandleView = {
-        let handle = PaneDragHandleView(paneID: paneID) { [weak self] in self?.paneSnapshot() }
+        let handle = PaneDragHandleView(paneID: paneID) { [weak self] in
+            self?.paneSnapshot(leaving: $0)
+        }
+        handle.movesWindow = { [weak self] in self?.actions.movesWindow() ?? false }
+        handle.tearOff = { [weak self] in
+            guard let self, let open = actions.tearOff(paneID) else { return nil }
+            let size = bounds.size
+            return { point in
+                let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+                guard let visible = screen?.visibleFrame else { return }
+                open(LayoutStore.tornOffFrame(pane: size, at: point, visible: visible))
+            }
+        }
         // On a floating canvas the band moves the canvas instead.
         handle.floatDrag = { [weak self] in
             guard let self, let drag = actions.floatDrag else { return nil }
@@ -961,12 +987,26 @@ public final class PaneContainerView: NSView, PaneAttentionSource {
     /// has no surface at all. The pane under the pointer was its text on nothing, over
     /// whatever it was dragged across. The card says what is being moved by where it was
     /// picked up from; the drop target says where it goes.
-    private func paneSnapshot() -> NSImage? {
+    ///
+    /// Outside the window — `leaving` — it wears the new-window symbol a project dragged
+    /// off the sidebar does: letting go there opens one.
+    private func paneSnapshot(leaving: Bool) -> NSImage? {
         let backdrop = dragBackdrop
+        let dark = backdrop.brightnessComponent < 0.5
+        let symbol = !leaving ? nil : NSImage(
+            systemSymbolName: "macwindow.badge.plus", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 34, weight: .regular)
+                .applying(.init(paletteColors: [(dark ? NSColor.white : .black)
+                    .withAlphaComponent(0.6)])))
         let radius = Token.Space.paneRadius
         return NSImage(size: Self.dragImageSize, flipped: false) { rect in
             backdrop.setFill()
             NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            if let symbol {
+                symbol.draw(in: CGRect(x: rect.midX - symbol.size.width / 2,
+                                       y: rect.midY - symbol.size.height / 2,
+                                       width: symbol.size.width, height: symbol.size.height))
+            }
             return true
         }
     }
