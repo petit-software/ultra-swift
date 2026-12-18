@@ -622,6 +622,20 @@ enum PaneCommands {
                    isEnabled: { ShellWorkspace.browserSession(in: $0) != nil }) {
             ShellWorkspace.browserSession(in: $0)?.emptyCaches()
         },
+        // No chords: ⌥⌘L is Safari's for its downloads list, and here it would be one more
+        // key for something the toast offers as it happens. The menu and the palette.
+        AppCommand(id: "browser.revealDownload", title: "Show Last Download in Finder",
+                   symbol: "arrow.down.circle", menuPath: ["Pane", "Browser"],
+                   keywords: ["Reveal Download", "Downloads"],
+                   isEnabled: { ShellWorkspace.browserSession(in: $0)?.lastDownload != nil }) {
+            ShellWorkspace.browserSession(in: $0)?.revealLastDownload()
+        },
+        AppCommand(id: "browser.cancelDownload", title: "Cancel Download",
+                   symbol: "xmark.circle", menuPath: ["Pane", "Browser"],
+                   keywords: ["Stop Download"],
+                   isEnabled: { ShellWorkspace.browserSession(in: $0)?.isDownloading ?? false }) {
+            ShellWorkspace.browserSession(in: $0)?.cancelDownloads()
+        },
         AppCommand(id: "browser.openExternally", title: "Open in Default Browser",
                    symbol: "safari", menuPath: ["Pane", "Browser"],
                    isEnabled: { ShellWorkspace.browserSession(in: $0)?.requestedURL != nil }) {

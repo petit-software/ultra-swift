@@ -93,6 +93,20 @@
 - [x] A window a page opens is a tab still tied to that page — `window.opener`, `postMessage` — and one that closes itself brings the page that opened it forward, so a sign-in popup can finish (`BrowserSession.openWindow`)
 - [x] The page sees Safari's user agent rather than an embedded web view's, which Google refuses to sign in (`BrowserSession.userAgentSuffix`)
 
+## Browser: a page can ask for a file
+
+- [x] "Select file" opens the open panel, as a sheet on the pane's window, taking what the page's `<input type="file">` says — several files, a folder, the types in `accept` (`BrowserDialogs.chooseFiles`)
+- [x] JavaScript's `alert`, `confirm` and `prompt` are sheets headed by the page that asked (`BrowserDialogs.ask`)
+
+## Browser: downloads
+
+- [x] A link with `download`, a response sent as an attachment and a type the pane cannot show are saved to Downloads, beside what is already there and never over it; a toast says so, with Cancel while it is on its way and Show in Finder once it is there (`BrowserDownloads`)
+- [x] Pane ▸ Browser ▸ Show Last Download in Finder and Cancel Download, and the palette
+
+## Browser: annotate inside a frame
+
+- [x] An element inside a frame of the page's own origin — an email preview, a component canvas — is outlined, picked and marked like any other, named after its frame (`iframe[src="…"] >>> td > a`); it was one element, the iframe, because a frame hears its own pointer and the page around it does not (`BrowserAnnotations.script`)
+
 ## No alert sounds from a test run
 
 - [x] `swift test` plays no system alert: every beep goes through one function that is silent in a test process, where an agent running the suite rang out of the speakers (`SystemBeep`)

@@ -73,6 +73,23 @@ public final class BrowserSession: Identifiable {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
+    /// Ask the user for the files a page wants. The open panel, unless a test says otherwise.
+    @ObservationIgnored var chooseFiles: (BrowserFileRequest, WKWebView) async -> [URL]? =
+        BrowserDialogs.chooseFiles
+    /// Put one of JavaScript's dialogs to the user, headed by the page that asked. Nil is
+    /// Cancel. An alert, unless a test says otherwise.
+    @ObservationIgnored var ask: (BrowserQuestion, String, WKWebView) async -> String? =
+        BrowserDialogs.ask
+
+    /// What the pane says about a download: on its way, arrived, or why not.
+    public var downloadNotice: TileNotice?
+    /// The last file downloaded here, for Show Last Download in Finder.
+    public internal(set) var lastDownload: URL?
+    /// The downloads on their way, each with where it is going once that is decided.
+    var activeDownloads: [(download: WKDownload, file: URL?)] = []
+    /// Where downloads go. The user's Downloads folder, unless a test says otherwise.
+    @ObservationIgnored var downloadsFolder: () -> URL = BrowserDownloads.defaultFolder
+
     @ObservationIgnored private var madeWebView: WKWebView?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private var delegate: Delegate?
@@ -443,7 +460,7 @@ public final class BrowserSession: Identifiable {
     /// The web view's delegates. A separate object because `WKNavigationDelegate` is an
     /// `NSObjectProtocol`, and the session is an `@Observable` Swift class.
     @MainActor
-    private final class Delegate: NSObject, WKNavigationDelegate, WKUIDelegate {
+    private final class Delegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
         weak var session: BrowserSession?
 
         init(session: BrowserSession) { self.session = session }
@@ -485,6 +502,69 @@ public final class BrowserSession: Identifiable {
 
         func webViewDidClose(_ webView: WKWebView) {
             session?.closeWindow?()
+        }
+
+        // A file to keep rather than a page to show. Nothing is a download until these
+        // say so, and no download gets anywhere until it is given a place.
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+            navigationAction.shouldPerformDownload ? .download : .allow
+        }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+            BrowserDownloads.isDownload(canShowMIMEType: navigationResponse.canShowMIMEType,
+                                        response: navigationResponse.response) ? .download : .allow
+        }
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction,
+                     didBecome download: WKDownload) {
+            session?.begin(download, delegate: self)
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse,
+                     didBecome download: WKDownload) {
+            session?.begin(download, delegate: self)
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String) async -> URL? {
+            session?.destination(for: download, suggestedFilename: suggestedFilename)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            session?.finished(download)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            session?.failed(download, error: error)
+        }
+
+        // What a page asks the user through the browser. Without these WebKit answers
+        // for them — no file, no dialog — and "Select file" does nothing at all.
+
+        func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                     initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
+            await session?.chooseFiles(BrowserFileRequest(parameters), webView)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async {
+            _ = await session?.ask(.alert(message),
+                                   BrowserDialogs.place(of: frame.securityOrigin), webView)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo) async -> Bool {
+            await session?.ask(.confirm(message),
+                               BrowserDialogs.place(of: frame.securityOrigin), webView) != nil
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?, initiatedByFrame frame: WKFrameInfo) async -> String? {
+            await session?.ask(.prompt(prompt, defaultText: defaultText ?? ""),
+                               BrowserDialogs.place(of: frame.securityOrigin), webView)
         }
     }
 }

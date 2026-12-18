@@ -39,8 +39,19 @@ public struct BrowserTile: View {
                 // out every time the pointer crossed the pane.
                 .ignoresSafeArea(.container, edges: .bottom)
         }
-        .tileToast(session.error.map(TileNotice.unreachable), dismiss: { session.error = nil }) {
-            Button("Retry") { session.reload() }
+        // A page that would not load is said before a download is: it is why the pane
+        // is showing nothing.
+        .tileToast(session.error.map(TileNotice.unreachable) ?? session.downloadNotice,
+                   dismiss: {
+                       if session.error != nil { session.error = nil } else { session.downloadNotice = nil }
+                   }) {
+            if session.error != nil {
+                Button("Retry") { session.reload() }
+            } else if session.isDownloading {
+                Button("Cancel") { session.cancelDownloads() }
+            } else if session.lastDownload != nil, session.downloadNotice?.tone == .info {
+                Button("Show in Finder") { session.revealLastDownload() }
+            }
         }
         // Only while the pointer is over the pane, with or without Footers on Demand:
         // the pane is the page, and every control in the bar is on Pane ▸ Browser

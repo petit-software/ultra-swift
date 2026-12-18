@@ -111,14 +111,34 @@ public enum BrowserAnnotations {
       if (window.__ultraAnnotate) return;
       var active = false, frozen = false, paused = false, hovered = null, picked = null;
       var pins = [], offset = 0, host = null, root = null, cursor = null;
+      var wired = [], timer = null;
       var hoverBox, pickBox, layer;
 
       function post(message) {
         try { window.webkit.messageHandlers.ultraAnnotate.postMessage(message); } catch (e) {}
       }
       function esc(s) { return window.CSS && CSS.escape ? CSS.escape(s) : s; }
+      // The frame an element's document is shown in; null for the page's own elements.
+      function frameOf(el) {
+        try {
+          var win = el.ownerDocument.defaultView;
+          return win && win !== window ? win.frameElement : null;
+        } catch (e) { return null; }
+      }
+      // What a frame holds, when the page may look: null for another origin's.
+      function inside(el) {
+        if (!/^i?frame$/i.test(el.tagName)) return null;
+        try {
+          var doc = el.contentDocument;
+          return doc ? doc.body || doc.documentElement : null;
+        } catch (e) { return null; }
+      }
       function step(el) {
         var s = el.tagName.toLowerCase();
+        // A frame by what it loads: the address is a route, and a route is a file.
+        if (s === 'iframe' && el.getAttribute('src')) {
+          return 'iframe[src="' + el.getAttribute('src').replace(/"/g, '\\"') + '"]';
+        }
         var classes = (el.getAttribute('class') || '').split(/\s+/).filter(Boolean).slice(0, 2);
         for (var i = 0; i < classes.length; i++) s += '.' + esc(classes[i]);
         var parent = el.parentElement;
@@ -130,21 +150,36 @@ public enum BrowserAnnotations {
         }
         return s;
       }
-      function unique(sel) {
-        try { return document.querySelectorAll(sel).length === 1; } catch (e) { return false; }
+      function unique(doc, sel) {
+        try { return doc.querySelectorAll(sel).length === 1; } catch (e) { return false; }
       }
+      // Within the element's own document; an element in a frame is named after the
+      // frame, `iframe >>> td > a`, because no one selector crosses into a frame.
       function selector(el) {
-        var parts = [];
+        var parts = [], doc = el.ownerDocument;
         for (var node = el; node && node.nodeType === 1; node = node.parentElement) {
-          if (node.id && unique('#' + esc(node.id))) { parts.unshift('#' + esc(node.id)); break; }
-          if (node === document.documentElement || node === document.body) {
+          if (node.id && unique(doc, '#' + esc(node.id))) { parts.unshift('#' + esc(node.id)); break; }
+          if (node === doc.documentElement || node === doc.body) {
             parts.unshift(node.tagName.toLowerCase());
             break;
           }
           parts.unshift(step(node));
-          if (parts.length >= 2 && unique(parts.join(' > '))) break;
+          if (parts.length >= 2 && unique(doc, parts.join(' > '))) break;
         }
-        return parts.join(' > ');
+        var frame = frameOf(el);
+        return (frame ? selector(frame) + ' >>> ' : '') + parts.join(' > ');
+      }
+      // Where an element is in the PAGE's viewport: an element in a frame is measured
+      // in the frame's, and the frame is somewhere in the page.
+      function rect(el) {
+        var r = el.getBoundingClientRect();
+        var box = { left: r.left, top: r.top, width: r.width, height: r.height };
+        for (var frame = frameOf(el); frame; frame = frameOf(frame)) {
+          var outer = frame.getBoundingClientRect();
+          box.left += outer.left + frame.clientLeft;
+          box.top += outer.top + frame.clientTop;
+        }
+        return box;
       }
       function words(el) {
         var s = el.innerText || el.getAttribute('aria-label') || el.getAttribute('alt')
@@ -178,8 +213,12 @@ public enum BrowserAnnotations {
         document.documentElement.appendChild(cursor);
       }
       function place(box, el) {
-        if (!el || !el.isConnected) { box.style.display = 'none'; return; }
-        var r = el.getBoundingClientRect();
+        // Gone from the page, or in a frame that has since loaded something else.
+        if (!el || !el.isConnected || !el.ownerDocument.defaultView) {
+          box.style.display = 'none';
+          return;
+        }
+        var r = rect(el);
         box.style.display = 'block';
         box.style.left = r.left + 'px';
         box.style.top = r.top + 'px';
@@ -218,13 +257,13 @@ public enum BrowserAnnotations {
         requestAnimationFrame(tick);
       }
 
-      function ours(el) { return !el || el === host || el === cursor; }
+      function ours(el) { return !el || el === host || el === cursor || el.__ultraAnnotate; }
       function pick(el) {
         if (ours(el) || el.nodeType !== 1) return;
         picked = el;
         var found = null;
         pins.forEach(function (pin) { if (pin.el === el) found = pin.id; });
-        var r = el.getBoundingClientRect();
+        var r = rect(el);
         post({ type: 'pick', id: found, url: location.href, selector: selector(el),
                tag: el.tagName.toLowerCase(), text: words(el),
                rect: [r.left, r.top, r.width, r.height],
@@ -238,8 +277,9 @@ public enum BrowserAnnotations {
         if (e.metaKey || e.ctrlKey || e.altKey) return;
         var from = hovered && hovered.isConnected ? hovered : document.body;
         var to = null;
-        if (e.key === 'ArrowUp') to = from.parentElement;
-        else if (e.key === 'ArrowDown') to = from.firstElementChild;
+        // Out of a frame's document to the frame, and down from a frame into it.
+        if (e.key === 'ArrowUp') to = from.parentElement || frameOf(from);
+        else if (e.key === 'ArrowDown') to = inside(from) || from.firstElementChild;
         else if (e.key === 'ArrowLeft') to = from.previousElementSibling;
         else if (e.key === 'ArrowRight') to = from.nextElementSibling;
         else if (e.key === 'Enter') { swallow(e); pick(from); return; }
@@ -254,25 +294,72 @@ public enum BrowserAnnotations {
       var taken = ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'dblclick',
                    'auxclick', 'contextmenu', 'submit'];
 
+      // A frame is a window of its own: nothing that happens in it — the pointer moving,
+      // a click — is heard by the page around it. So an email preview, a Storybook canvas,
+      // an embedded doc was ONE element, the iframe, and nothing in it could be picked.
+      // Each frame the page may look into is listened to as the page is, and so are the
+      // frames in it. Another origin's frame cannot be, and stays one element.
+      function wire(win) {
+        var doc;
+        try { doc = win.document; } catch (e) { return; }
+        if (!doc || !doc.documentElement) return;
+        // A frame that loaded something else is the same window with a new page in it,
+        // which has neither the mark nor the listeners.
+        if (!win.__ultraAnnotateWired) {
+          win.__ultraAnnotateWired = true;
+          win.addEventListener('mousemove', onMove, true);
+          win.addEventListener('click', onClick, true);
+          win.addEventListener('keydown', onKey, true);
+          taken.forEach(function (name) { win.addEventListener(name, swallow, true); });
+          var style = null;
+          if (win !== window) {
+            style = doc.createElement('style');
+            style.__ultraAnnotate = true;
+            style.textContent = '*{cursor:crosshair !important}';
+            doc.documentElement.appendChild(style);
+            style.disabled = paused;
+          }
+          wired = wired.filter(function (w) { return w.win !== win; });
+          wired.push({ win: win, style: style });
+        }
+        var frames = doc.querySelectorAll('iframe, frame');
+        for (var i = 0; i < frames.length; i++) {
+          var child = null;
+          try { child = frames[i].contentWindow; } catch (e) {}
+          if (child) wire(child);
+        }
+      }
+      function unwire() {
+        wired.forEach(function (w) {
+          try {
+            w.win.removeEventListener('mousemove', onMove, true);
+            w.win.removeEventListener('click', onClick, true);
+            w.win.removeEventListener('keydown', onKey, true);
+            taken.forEach(function (name) { w.win.removeEventListener(name, swallow, true); });
+            delete w.win.__ultraAnnotateWired;
+            if (w.style) w.style.remove();
+          } catch (e) {}
+        });
+        wired = [];
+      }
+
       window.__ultraAnnotate = {
         start: function (first) {
           offset = first || 0;
           if (active) return;
           active = true; frozen = false; paused = false; hovered = null; picked = null; pins = [];
           build();
-          window.addEventListener('mousemove', onMove, true);
-          window.addEventListener('click', onClick, true);
-          window.addEventListener('keydown', onKey, true);
-          taken.forEach(function (name) { window.addEventListener(name, swallow, true); });
+          wire(window);
+          // Again, for the frames that arrive later. A timer and not the frame callback:
+          // a page that is not being drawn gets no frames.
+          timer = setInterval(function () { wire(window); }, 400);
           requestAnimationFrame(tick);
         },
         stop: function () {
           if (!active) return;
           active = false;
-          window.removeEventListener('mousemove', onMove, true);
-          window.removeEventListener('click', onClick, true);
-          window.removeEventListener('keydown', onKey, true);
-          taken.forEach(function (name) { window.removeEventListener(name, swallow, true); });
+          clearInterval(timer);
+          unwire();
           if (host) host.remove();
           if (cursor) cursor.remove();
           host = root = cursor = hovered = picked = null; pins = [];
@@ -290,6 +377,7 @@ public enum BrowserAnnotations {
         pause: function (on) {
           paused = !!on;
           if (cursor) cursor.disabled = paused;
+          wired.forEach(function (w) { if (w.style) w.style.disabled = paused; });
           if (paused) hovered = null;
           layout();
         },

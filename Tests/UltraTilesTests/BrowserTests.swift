@@ -1,6 +1,7 @@
 import Foundation
 import JavaScriptCore
 import Testing
+import UniformTypeIdentifiers
 @testable import UltraCore
 @testable import UltraLayout
 @testable import UltraTiles
@@ -351,6 +352,172 @@ struct BrowserTabsTests {
     }
 }
 
+@Suite("Browser dialogs")
+@MainActor
+struct BrowserDialogTests {
+    /// With real web views: the click on the page's own input reaches the session, and
+    /// the file it answers with reaches the page.
+    @Test("a page that asks for a file is asked what it takes, and gets the file chosen",
+          .timeLimit(.minutes(1)))
+    func pageGetsTheFile() async throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ultra-upload-\(UUID().uuidString).csv")
+        try Data("a,b\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let session = BrowserSession()
+        var asked: [BrowserFileRequest] = []
+        session.chooseFiles = { request, _ in
+            asked.append(request)
+            return [file]
+        }
+        session.showHTML("""
+            <title>ready</title>
+            <input type="file" multiple accept="image/*,.csv"
+                   onchange="document.title = 'got ' + this.files[0].name">
+            """)
+        while session.title != "ready" { try await Task.sleep(for: .milliseconds(20)) }
+        _ = try await session.webView.evaluateJavaScript(
+            "document.querySelector('input').click(); 0")
+        while session.title != "got \(file.lastPathComponent)" {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(asked.count == 1)
+        #expect(asked.first?.allowsMultiple == true)
+        #expect(asked.first?.allowsDirectories == false)
+        #expect(asked.first?.contentTypes == [.image, .commaSeparatedText])
+        session.close()
+    }
+
+    @Test("alert, confirm and prompt are put to the user, and the page gets the answers",
+          .timeLimit(.minutes(1)))
+    func pageGetsTheAnswers() async throws {
+        let session = BrowserSession()
+        var asked: [BrowserQuestion] = []
+        session.ask = { question, _, _ in
+            asked.append(question)
+            switch question {
+            case .alert: return ""
+            case .confirm(let message): return message == "sure?" ? "" : nil
+            case .prompt(_, let defaultText): return defaultText + "!"
+            }
+        }
+        session.showHTML("<title>ready</title>")
+        while session.title != "ready" { try await Task.sleep(for: .milliseconds(20)) }
+        let answer = try await session.webView.evaluateJavaScript("""
+            alert('hello');
+            [confirm('sure?'), confirm('really?'), prompt('name', 'ultra')].join(' ')
+            """) as? String
+        #expect(answer == "true false ultra!")
+        #expect(asked == [.alert("hello"), .confirm("sure?"), .confirm("really?"),
+                          .prompt("name", defaultText: "ultra")])
+        session.close()
+    }
+
+    @Test("a page nobody is looking at gets no panel: no file, and Cancel")
+    func hiddenPageIsNotHeard() async {
+        let session = BrowserSession()
+        let view = session.webView
+        #expect(await BrowserDialogs.chooseFiles(BrowserFileRequest(), for: view) == nil)
+        #expect(await BrowserDialogs.ask(.confirm("sure?"), from: "localhost", for: view) == nil)
+        session.close()
+    }
+
+    @Test("accept becomes the types the panel offers")
+    func acceptedTypes() {
+        #expect(BrowserFileRequest.contentTypes(mimeTypes: ["image/*", "application/pdf"],
+                                                extensions: [".csv", "png"])
+                == [.image, .pdf, .commaSeparatedText, .png])
+        #expect(BrowserFileRequest.contentTypes(mimeTypes: ["image/*", "image/*"],
+                                                extensions: []) == [.image])
+        #expect(BrowserFileRequest.contentTypes(mimeTypes: [], extensions: []).isEmpty)
+    }
+
+    @Test("an accept the system cannot place lifts the limit instead of greying everything out")
+    func unknownTypeTakesAnything() {
+        #expect(BrowserFileRequest.contentTypes(mimeTypes: ["image/*", "nonsense"],
+                                                extensions: []).isEmpty)
+        #expect(BrowserFileRequest.contentTypes(mimeTypes: ["image/*"],
+                                                extensions: ["."]).isEmpty)
+    }
+}
+
+@Suite("Browser downloads")
+@MainActor
+struct BrowserDownloadTests {
+    /// With a real web view: the click on a `download` link ends as a file in the folder.
+    @Test("a download link saves the file, says so, and a second one does not replace the first",
+          .timeLimit(.minutes(1)))
+    func linkSavesTheFile() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ultra-downloads-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let session = BrowserSession()
+        session.downloadsFolder = { folder }
+        session.showHTML("""
+            <title>ready</title>
+            <a download="hello.txt" href="data:text/plain,hi">Export</a>
+            """)
+        while session.title != "ready" { try await Task.sleep(for: .milliseconds(20)) }
+
+        func download() async throws -> URL {
+            session.lastDownload = nil
+            _ = try await session.webView.evaluateJavaScript("document.querySelector('a').click(); 0")
+            while session.lastDownload == nil { try await Task.sleep(for: .milliseconds(20)) }
+            return session.lastDownload!
+        }
+        let first = try await download()
+        #expect(first.lastPathComponent == "hello.txt")
+        #expect(try String(contentsOf: first, encoding: .utf8) == "hi")
+        #expect(session.downloadNotice == .downloaded("hello.txt"))
+        #expect(!session.isDownloading)
+        // The page is still the page: a download is not a load that failed.
+        #expect(session.error == nil)
+        #expect(session.title == "ready")
+
+        let second = try await download()
+        #expect(second.lastPathComponent == "hello 2.txt")
+        #expect(FileManager.default.fileExists(atPath: first.path))
+        session.close()
+    }
+
+    @Test("an attachment, and a type the pane cannot show, are files; a page is a page")
+    func whatIsADownload() throws {
+        let url = try #require(URL(string: "http://localhost:3000/export"))
+        func response(_ disposition: String?) -> URLResponse {
+            HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                            headerFields: disposition.map { ["Content-Disposition": $0] })!
+        }
+        #expect(BrowserDownloads.isDownload(canShowMIMEType: true,
+                                            response: response("attachment; filename=\"a.csv\"")))
+        #expect(BrowserDownloads.isDownload(canShowMIMEType: true, response: response("Attachment")))
+        #expect(BrowserDownloads.isDownload(canShowMIMEType: false, response: response(nil)))
+        #expect(!BrowserDownloads.isDownload(canShowMIMEType: true, response: response(nil)))
+        #expect(!BrowserDownloads.isDownload(canShowMIMEType: true, response: response("inline")))
+    }
+
+    @Test("a download goes beside what is there, and its name cannot take it anywhere else")
+    func destination() {
+        let folder = URL(fileURLWithPath: "/Users/someone/Downloads")
+        func place(_ name: String, taken: Set<String> = []) -> String {
+            BrowserDownloads.destination(for: name, in: folder,
+                                         exists: { taken.contains($0.lastPathComponent) }).path
+        }
+        #expect(place("report.csv") == "/Users/someone/Downloads/report.csv")
+        #expect(place("report.csv", taken: ["report.csv"]) == "/Users/someone/Downloads/report 2.csv")
+        #expect(place("report.csv", taken: ["report.csv", "report 2.csv"])
+                == "/Users/someone/Downloads/report 3.csv")
+        #expect(place("archive.tar.gz", taken: ["archive.tar.gz"])
+                == "/Users/someone/Downloads/archive.tar 2.gz")
+        #expect(place("LICENSE", taken: ["LICENSE"]) == "/Users/someone/Downloads/LICENSE 2")
+        #expect(place("../../.zshrc") == "/Users/someone/Downloads/zshrc")
+        #expect(place("/etc/hosts") == "/Users/someone/Downloads/hosts")
+        #expect(place("") == "/Users/someone/Downloads/download")
+        #expect(place("..") == "/Users/someone/Downloads/download")
+    }
+}
+
 @Suite("Browser annotations")
 @MainActor
 struct BrowserAnnotationsTests {
@@ -396,6 +563,55 @@ struct BrowserAnnotationsTests {
         #expect(made.existing == 3)
         #expect(made.rect == CGRect(x: 20, y: 30, width: 200, height: 40))
         #expect(made.viewport == CGSize(width: 800, height: 600))
+    }
+
+    /// With a real web view, and the page that showed it: an email preview is a frame, and
+    /// a frame hears its own clicks.
+    @Test("an element inside a frame is picked, named after the frame, and placed in the page",
+          .timeLimit(.minutes(1)))
+    func pickInsideFrame() async throws {
+        let session = BrowserSession()
+        session.showHTML("""
+            <body style="margin:0"><div style="height:100px"></div>
+            <iframe src="about:blank" style="margin-left:50px;border:0;width:300px;height:200px"
+              srcdoc='<body style="margin:0"><table><tr><td><a id="cta" href="#">Sign in</a></td>
+                      <td><p>one</p><p>two</p></td></tr></table></body>'
+              onload="document.title = 'ready'"></iframe></body>
+            """)
+        while session.title != "ready" { try await Task.sleep(for: .milliseconds(20)) }
+        session.isAnnotating = true
+        session.installAnnotationOverlay()
+
+        func click(_ selector: String) async throws {
+            session.pendingPick = nil
+            _ = try await session.webView.evaluateJavaScript("""
+                document.querySelector('iframe').contentDocument.querySelector('\(selector)')
+                  .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); 0
+                """)
+            while session.pendingPick == nil { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        try await click("#cta")
+        var pick = try #require(session.pendingPick)
+        #expect(pick.tag == "a")
+        #expect(pick.text == "Sign in")
+        #expect(pick.selector == #"body > iframe[src="about:blank"] >>> #cta"#)
+        // Where it is in the pane, not in the frame: the frame starts 50 across, 100 down.
+        #expect(pick.rect.minX >= 50 && pick.rect.minY >= 100)
+
+        try await click("p:nth-of-type(2)")
+        pick = try #require(session.pendingPick)
+        #expect(pick.text == "two")
+        #expect(pick.selector.hasPrefix(#"body > iframe[src="about:blank"] >>> "#))
+        #expect(pick.selector.hasSuffix("p:nth-of-type(2)"))
+
+        // Stopping leaves the frame as it was found.
+        session.endAnnotating()
+        let left = try await session.webView.evaluateJavaScript("""
+            var w = document.querySelector('iframe').contentWindow;
+            String(!!w.__ultraAnnotateWired) + w.document.querySelectorAll('style').length
+            """) as? String
+        #expect(left == "false0")
+        session.close()
     }
 
     @Test("a comment is kept in order; an empty one is none; an edit changes or removes it")
